@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from .fees import TAKER_RATE
 from .fills import OrderBook
 
 # Settlement terms for the series Bunji trades, as documented in the engine (coins.py, README). The
@@ -33,6 +34,14 @@ class Snapshot:
     events: list = field(default_factory=list)     # scheduled releases: {"ts", "name", "kind"}
     settlement: str = CRYPTO_15M_TERMS
     settlement_index: str | None = None
+    contract: dict | None = None      # the market's rules from Kalshi (contracts.ContractStore.market)
+    series_info: dict | None = None   # settlement sources, fee type (contracts.ContractStore.series)
+    depth_ts: float | None = None     # when the order-book depth was recorded, if it came from a separate snapshot
+
+    @property
+    def taker_rate(self):
+        r = (self.series_info or {}).get("fee_rates")
+        return r[0] if r else TAKER_RATE
 
     @property
     def minute(self) -> int:

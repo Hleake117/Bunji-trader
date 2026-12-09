@@ -1037,7 +1037,7 @@ class Engine:
         then read the report it wrote."""
         import sys
         args = ["--coin", coin] if module not in ("pooled", "losses", "event_test", "team_learn", "gate", "lagstudy", "archive",
-                                                  "replay", "fillcheck", "ndx", "slowscan") and coin != "ALL" else []
+                                                  "replay", "fillcheck", "ndx", "slowscan", "marketdata") and coin != "ALL" else []
         proc = await asyncio.create_subprocess_exec(sys.executable, "-m", f"btc15bot.{module}", *args,
                                                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
         out, _ = await proc.communicate()
@@ -1050,13 +1050,14 @@ class Engine:
                  "auditor": f"data/audit_{coin}.json", "team_learn": "data/team_learn.json", "gate": "data/gate.json",
                  "lagstudy": "data/lag_study.json", "archive": "data/data_report.json", "replay": "data/replay_report.json",
                  "fillcheck": "data/fill_report.json", "ndx": "data/ndx_report.json",
-                 "slowscan": "data/slowscan_report.json"}
+                 "slowscan": "data/slowscan_report.json", "marketdata": "data/marketdata_report.json"}
         rep = Path(fixed[module]) if module in fixed else paths(coin)["learn" if module == "learner" else "maker"]
         return json.loads(rep.read_text()) if rep.exists() else {}
 
     async def _bg_job(self, mod: str) -> None:
         """A long download (ndx.py: Kalshi's Nasdaq-100 markets; slowscan.py: slower Kalshi markets) in the background."""
-        name = {"ndx": "Nasdaq-100 download", "slowscan": "Slower-market scan"}.get(mod, mod)
+        name = {"ndx": "Nasdaq-100 download", "slowscan": "Slower-market scan",
+                "marketdata": "Market data (contract rules, order-book depth, wider scan)"}.get(mod, mod)
         try:
             self.event("learn", f"{name}: started (background)")
             r = await self._run_job(mod, "ALL")
@@ -1122,6 +1123,9 @@ class Engine:
             rp = Path("data/replay_report.json")
             if not rp.exists() or time.time() - rp.stat().st_mtime > 7 * 86400:
                 jobs.append(["replay"])                   # weekly: replay every book on unseen history, refit the late book
+            if not getattr(self, "_marketdata_running", False) and time.time() - getattr(self, "_marketdata_started", 0) > 300:
+                self._marketdata_started = time.time()    # Bunji Trader Phase 3: runs ~55 min at a time, restarted when it
+                jobs.append(["marketdata"])               # ends, never more often than every 5 minutes
             fc = Path("data/fill_report.json")
             if not fc.exists() or time.time() - fc.stat().st_mtime > 6 * 3600:
                 jobs.append(["fillcheck"])                # tag every paper fill against Kalshi's trade tape
@@ -1136,9 +1140,9 @@ class Engine:
                 mod = job[0]
                 coin = job[1].upper() if len(job) > 1 else "ALL"
                 if mod not in ("losses", "event_test", "auditor", "team_learn", "gate", "lagstudy", "archive", "replay",
-                               "fillcheck", "ndx", "slowscan") or (mod == "auditor" and coin not in self.coins):
+                               "fillcheck", "ndx", "slowscan", "marketdata") or (mod == "auditor" and coin not in self.coins):
                     continue
-                if mod in ("ndx", "slowscan"):                # long downloads run in the background
+                if mod in ("ndx", "slowscan", "marketdata"):  # long downloads run in the background
                     if not getattr(self, f"_{mod}_running", False):
                         setattr(self, f"_{mod}_running", True)
                         asyncio.get_event_loop().create_task(self._bg_job(mod))

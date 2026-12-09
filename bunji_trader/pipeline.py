@@ -210,7 +210,7 @@ class DecisionPipeline:
         risk_ok, verdict = False, None
         if qty >= 1:
             acct = self.ledger.view(self.account, now, {s.market: {"yes": s.book.best_bid("yes"), "no": s.book.best_bid("no")}})
-            mview = MarketView(s.market, s.close_ts, status, s.book)
+            mview = MarketView(s.market, s.close_ts, status, s.book, fee_rate=s.taker_rate)
             while True:
                 rounds += 1
                 req = OrderRequest(self.account, s.market, alert.side, alert.price_c, qty, s.close_ts, decision_id=did,
@@ -249,7 +249,8 @@ class DecisionPipeline:
                                      findings="Approved: " + "; ".join(reasons), data={"qty": qty, "limit_c": alert.price_c})
         req = OrderRequest(self.account, s.market, alert.side, alert.price_c, qty, s.close_ts, decision_id=did,
                            window=str(s.close_ts), direction="up" if alert.side == "yes" else "down")
-        res = self.broker.execute("sanji", req, MarketView(s.market, s.close_ts, status, s.book), approval_id=approval.id,
+        res = self.broker.execute("sanji", req, MarketView(s.market, s.close_ts, status, s.book, fee_rate=s.taker_rate),
+                                  approval_id=approval.id,
                                   books_after=books_after, now=now)
         rec["execution"] = {"status": res.status, "order_id": res.order_id, "filled": res.fill.filled if res.fill else 0,
                             "reason": res.reason}

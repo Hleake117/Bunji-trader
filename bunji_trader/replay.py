@@ -4,8 +4,11 @@ Reads the engine databases read-only: answers (each bot's P(YES) per minute and 
 team.sqlite, top-of-book prices from btc15.sqlite, the release calendar from team.sqlite. Writes nothing
 there; the crew's own records go to a separate file.
 
-History has no order-book depth, so Franky marks every snapshot WARNING and the risk engine refuses to place
-an order: no fill on history can be modeled honestly. The replay therefore measures the crew's judgment:
+History before Phase 3 has no order-book depth or fetched contract rules, so Franky marks those snapshots
+WARNING and the risk engine refuses to place an order: no fill can be modeled honestly. From Dec 9 the
+marketdata job records depth every 10 s and the contract rules; when data/marketdata.sqlite has them, the
+replay uses them: the minute's probabilities, then the first book recorded after them (within 12 s), and the
+crew decides at that book's time, as it would live. Nothing seen is later than the decision. The replay therefore measures the crew's judgment:
   - what each stage concluded, per decision
   - what the strategy's rule alone would have made ($1 max risk per bet, taker at the ask, after fees)
   - the same, split by Usopp's verdict and by Gandalf's policy applied with full data assumed
@@ -23,6 +26,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from .agents import Severity
+from .contracts import ContractStore
 from .crew import Concern
 from .events import EventLog
 from .fees import fee_cents
@@ -43,6 +47,9 @@ def load(data_dir: Path, since: float, until: float) -> tuple[list[Snapshot], di
     rows = team.execute(f"SELECT ticker, minute, bot, ts, p_up, y FROM answers WHERE ts >= ? AND ts < ? "
                         f"AND bot IN ({','.join('?' * len(BOTS))}) ORDER BY ts", (since, until, *BOTS)).fetchall()
     cal = [{"ts": ts, "name": name, "kind": kind} for ts, name, kind, _src in team.execute("SELECT * FROM calendar")]
+    md = data_dir / "marketdata.sqlite"
+    store = ContractStore(md) if md.exists() else None
+    series_cache: dict = {}
     by_key: dict = defaultdict(dict)
     results: dict = {}
     for tk, minute, bot, ts, p, y in rows:
@@ -61,11 +68,23 @@ def load(data_dir: Path, since: float, until: float) -> tuple[list[Snapshot], di
         qts, open_ts, close_ts, strike, yb, nb, sigma = q
         series = tk.split("-")[0]
         bids = lambda x: [(round(x * 100), 1)] if x and 0 < x < 1 else []   # noqa: E731  (size unknown)
+        book, depth_known, depth_ts, look_ts = OrderBook(qts, bids(yb), bids(nb)), False, None, d["ts"]
+        contract = series_info = None
+        if store:
+            dep = store.depth(tk, d["ts"], 12, after=True)
+            if dep:                               # recorded depth: the first book after the minute's probabilities were known.
+                depth_ts, depth_known, look_ts = dep[0], True, dep[0]   # The crew decides when it sees that book: no look-ahead.
+                book = OrderBook(dep[0], dep[1], dep[2])
+            contract = store.market(tk, d["ts"])
+            if series not in series_cache:
+                series_cache[series] = store.series(series)
+            series_info = series_cache[series]
         snaps.append(Snapshot(
-            market=tk, series=series, coin=series[2:-3], ts=d["ts"], open_ts=open_ts, close_ts=close_ts,
-            book=OrderBook(qts, bids(yb), bids(nb)), depth_known=False,
+            market=tk, series=series, coin=series[2:-3], ts=look_ts, open_ts=open_ts, close_ts=close_ts,
+            book=book, depth_known=depth_known, depth_ts=depth_ts,
             probs={b: d[b] for b in BOTS if b in d}, strike=strike, sigma=sigma,
-            events=[e for e in cal if abs(e["ts"] - d["ts"]) < 6 * 3600], settlement_index=SERIES_INDEX.get(series)))
+            events=[e for e in cal if abs(e["ts"] - d["ts"]) < 6 * 3600], settlement_index=SERIES_INDEX.get(series),
+            contract=contract, series_info=series_info))
     return snaps, results
 
 

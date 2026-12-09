@@ -20,7 +20,9 @@ from .events import Event, EventLog
 from .fees import fee_cents
 from .fills import OrderBook
 from .ledger import AccountView
-from .market import Snapshot
+from .market import SERIES_INDEX, Snapshot
+
+SERIES_INDEX_SET = set(SERIES_INDEX.values())
 from .risk import MarketView, OrderRequest, RiskLimits, RiskVerdict, check
 from .strategies import Strategy
 
@@ -81,6 +83,18 @@ class Franky(Agent):
                     issues.append(("DEGRADED", f"the {feed} feed is down"))
             if not s.depth_known:
                 issues.append(("WARNING", "order-book depth was not recorded; fills cannot be modeled"))
+            elif s.depth_ts is not None and now - s.depth_ts > 15:
+                issues.append(("WARNING", f"order-book depth is {now - s.depth_ts:.0f}s old"))
+            if s.contract is None:
+                issues.append(("WARNING", "contract rules not fetched for this market"))
+            elif now - (s.contract.get("fetched_ts") or 0) > 86400:
+                issues.append(("WARNING", "contract rules are more than a day old"))
+            if s.series_info is not None:
+                if s.series_info.get("fee_rates") is None:
+                    issues.append(("DEGRADED", f"fee structure '{s.series_info.get('fee_type')}' is not encoded: costs unknown"))
+                srcs = " ".join(x.get("name", "") for x in s.series_info.get("settlement_sources") or [])
+                if s.settlement_index and srcs and "CF Benchmarks" not in srcs and s.settlement_index in SERIES_INDEX_SET:
+                    issues.append(("WARNING", f"Kalshi lists settlement source(s) '{srcs}', but we read {s.settlement_index}"))
             status = max((lvl for lvl, _ in issues), key=DATA_ORDER.index, default="VALID")
             text = "; ".join(t for _, t in issues) or "prices fresh, book consistent, feeds up"
             mtype = M.SYSTEM_ALERT if status in ("DEGRADED", "STALE", "INVALID") else M.RESEARCH_RESULT
@@ -144,7 +158,7 @@ class Nami(Agent):
             ask = s.book.best_ask(side)
             if ask is None or not (st.min_price_c <= ask <= st.max_price_c):
                 continue
-            edge = prob * 100 - ask - fee_cents(1, ask)          # cents per contract for a 1-contract order
+            edge = prob * 100 - ask - fee_cents(1, ask, s.taker_rate)   # cents per contract for a 1-contract order
             mkt = s.probs.get("market")
             if st.max_gap is not None and mkt is not None and abs(p - mkt) > st.max_gap:
                 continue
@@ -193,16 +207,34 @@ class Robin(Agent):
                     near.append(e)
             finding = ("Scheduled release near this window: " + ", ".join(e["name"] for e in near)) if near else \
                 "No scheduled jobs, CPI, PPI or Fed release near this window"
+            c, si = s.contract, s.series_info or {}
+            if c and c.get("rules_primary"):
+                terms = c["rules_primary"] + (f" {c['rules_secondary']}" if c.get("rules_secondary") else "")
+                rule_ev = {"source": "Kalshi market rules (rules_primary / rules_secondary)", "observed_at": c.get("fetched_ts"),
+                           "detail": terms[:600], "status": "official contract text"}
+                lim = []
+            else:
+                terms = s.settlement
+                rule_ev = {"source": "engine contract notes", "observed_at": None, "detail": s.settlement,
+                           "status": "documented, not re-read from Kalshi's rules"}
+                lim = ["contract text was not fetched for this market"]
+            srcs = [x for x in si.get("settlement_sources") or []]
+            extra = []
+            if c and c.get("can_close_early"):
+                extra.append("the market can close early")
+            if c and c.get("latest_expiration_time_ts") and c.get("close_time_ts") and \
+                    c["latest_expiration_time_ts"] - c["close_time_ts"] > 3600:
+                extra.append("settlement can come well after the close")
             return self.send(M.NEWS_FINDING, decision_id, s.market,
-                             findings=finding + f". Settlement: {s.settlement}",
+                             findings=finding + f". Settlement: {terms[:300]}" + (f" ({'; '.join(extra)})" if extra else ""),
                              evidence=[{"source": "release calendar (BLS dates and Fed schedule)", "observed_at": s.ts,
-                                        "detail": e["name"], "status": "confirmed fact"} for e in near] +
-                                      [{"source": "engine contract notes", "observed_at": None, "detail": s.settlement,
-                                        "status": "documented, not re-read from Kalshi's rules"}],
+                                        "detail": e["name"], "status": "confirmed fact"} for e in near] + [rule_ev] +
+                                      [{"source": "Kalshi series settlement source", "observed_at": si.get("fetched_ts"),
+                                        "detail": f"{x.get('name')} {x.get('url')}", "status": "official"} for x in srcs],
                              confidence=Confidence(data=0.9, analysis=0.8),
-                             limitations=["headlines are not read yet (Phase 2 is calendar only)",
-                                          "contract text is from the engine's notes, not fetched per market"],
-                             data={"event_near": bool(near), "events": near})
+                             limitations=["headlines are not read yet (calendar only until the Claude stages)"] + lim,
+                             data={"event_near": bool(near), "events": near, "rules_fetched": bool(c),
+                                   "settlement_sources": srcs, "contract_flags": extra})
 
 
 # ---------------------------------------------------------------------------------------------- Vegapunk
@@ -242,7 +274,7 @@ class Aragorn(Agent):
     def validate(self, a: Alert, decision_id: str) -> Event:
         st = a.strategy
         with self.task("validate the numbers", decision_id, a.snapshot.market, strategy=st.id):
-            fee1 = fee_cents(1, a.price_c)
+            fee1 = fee_cents(1, a.price_c, a.snapshot.taker_rate)
             ev_c = a.prob * 100 - a.price_c - fee1
             ok, missing = st.evidence_ok()
             e = st.evidence
@@ -267,8 +299,9 @@ class Law(Agent):
     def propose(self, a: Alert, findings: dict, limits: RiskLimits, decision_id: str) -> tuple[dict, Event]:
         s, st = a.snapshot, a.strategy
         with self.task("write the proposal", decision_id, s.market, strategy=st.id):
-            per = a.price_c + fee_cents(1, a.price_c)
-            qty = max(0, max(q for q in range(0, 101) if q * a.price_c + fee_cents(q, a.price_c) <= limits.max_loss_per_trade_c))
+            rate = s.taker_rate
+            per = a.price_c + fee_cents(1, a.price_c, rate)
+            qty = max(0, max(q for q in range(0, 101) if q * a.price_c + fee_cents(q, a.price_c, rate) <= limits.max_loss_per_trade_c))
             q = findings["quant"].payload["data"]
             ev_c = q["ev_c"]
             support = [f"{st.prob_source} model {a.prob:.0%} vs price {a.price_c}c", findings["tech"].payload["findings"]]
@@ -282,7 +315,7 @@ class Law(Agent):
                  "direction": a.side, "entry_conditions": f"minute {st.min_minute}-{st.max_minute}, ask {st.min_price_c}-{st.max_price_c}c, "
                                                          f"{st.min_edge_c}c+ edge after fees",
                  "entry_price_c": a.price_c, "qty": qty, "exit": st.exit,
-                 "max_loss_c": qty * a.price_c + fee_cents(qty, a.price_c), "expected_payout_c": qty * 100,
+                 "max_loss_c": qty * a.price_c + fee_cents(qty, a.price_c, rate), "expected_payout_c": qty * 100,
                  "ev_c_per_contract": ev_c, "ev_assumptions": ["the model probability is calibrated", "fill at the ask"],
                  "horizon_s": round(s.secs_to_close), "supporting": support, "contradicting": against,
                  "conditions": {"minute": s.minute, "spread_c": (s.book.best_ask(a.side) or 0) - (s.book.best_bid(a.side) or 0)},
@@ -388,7 +421,7 @@ class Sanji(Agent):
                 problems.append("depth unknown: fills cannot be modeled")
             elif depth * 0.5 < qty:
                 problems.append(f"only {depth} contracts offered; the model fills half of what is shown")
-            cost = qty * limit_c + fee_cents(qty, limit_c) if qty else 0
+            cost = qty * limit_c + fee_cents(qty, limit_c, s.taker_rate) if qty else 0
             ready = not problems and qty > 0
             ev = self.send(M.EXECUTION_ASSESSMENT, decision_id, s.market, recipients=["gandalf"],
                            findings=("READY: " if ready else "NOT READY: ") + (f"{qty} at up to {limit_c}c costs at most ${cost/100:.2f} with fees"

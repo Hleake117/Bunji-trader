@@ -21,3 +21,21 @@ def fee_cents(contracts: int, price_c: int, rate: Fraction | float = TAKER_RATE)
     exact = r * contracts * Fraction(price_c, 100) * Fraction(100 - price_c, 100) * 100   # in cents
     whole = exact.numerator // exact.denominator
     return whole + (1 if whole != exact else 0)
+
+
+def rates_for(fee_type: str | None, multiplier: float | None) -> tuple[Fraction, Fraction] | None:
+    """(taker rate, maker rate) for a series, from its fee_type and fee_multiplier (Kalshi's Get Series).
+
+    quadratic                          taker 0.07 x m, no maker fee
+    quadratic_with_maker_fees          taker 0.07 x m, maker 0.25 of the taker rate (0.0175 at m = 1)
+    quadratic_with_combo_maker_fees    taker 0.07 x m, maker 0.5 of the taker rate
+    flat (or anything else)            None: the specific fee table is not encoded, so the cost is unknown and the
+                                       market must not be traded
+    """
+    if multiplier is None:
+        return None
+    m = Fraction(str(multiplier))
+    taker = TAKER_RATE * m
+    return {"quadratic": (taker, Fraction(0)),
+            "quadratic_with_maker_fees": (taker, taker * Fraction(1, 4)),
+            "quadratic_with_combo_maker_fees": (taker, taker * Fraction(1, 2))}.get(fee_type or "")

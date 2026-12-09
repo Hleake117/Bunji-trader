@@ -24,11 +24,22 @@ def book(ts=T0, yes_bid=44, no_bid=55, size=20):
     return OrderBook(ts, [(yes_bid, size)], [(no_bid, size)])        # YES ask = 100 - no_bid = 45
 
 
+SERIES_INFO = {"fetched_ts": T0 - 600, "fee_type": "quadratic", "fee_multiplier": 1.0,
+               "fee_rates": __import__("bunji_trader.fees", fromlist=["rates_for"]).rates_for("quadratic", 1.0),
+               "settlement_sources": [{"name": "CF Benchmarks", "url": "https://www.cfbenchmarks.com/"}]}
+
+
+def contract(open_ts):
+    return {"fetched_ts": T0 - 60, "rules_primary": "If the BRTI 60-second average at close is above the open average, "
+            "the market resolves to Yes.", "rules_secondary": "", "can_close_early": 0,
+            "close_time_ts": open_ts + 900, "latest_expiration_time_ts": open_ts + 900 + 300}
+
+
 def snap(market=MKT, p=0.52, mkt=0.445, minute=11, **kw):
     open_ts = T0 - minute * 60 - 5
     base = dict(market=market, series="KXBTC15M", coin="BTC", ts=T0, open_ts=open_ts, close_ts=open_ts + 900,
                 book=book(), probs={"prod": p, "anchored": p, "market": mkt}, index_value=50_100.0, index_ts=T0,
-                strike=50_000.0, sigma=0.5)
+                strike=50_000.0, sigma=0.5, contract=contract(open_ts), series_info=SERIES_INFO, settlement_index="BRTI")
     base.update(kw)
     return Snapshot(**base)
 
@@ -219,3 +230,21 @@ def test_chopper_reviews_a_non_trade_as_a_non_trade(crew):
     crew.settle(MKT, "yes", T0 + 300)
     rv = [e for e in crew.log.since(0) if e.kind == "PERFORMANCE_REVIEW" and e.decision_id == r["id"]][0].payload["data"]
     assert rv["quality"] == "no trade" and rv["verdict"].startswith("no trade (REJECTED)") and rv["realized_c"] is None
+
+
+def test_no_contract_rules_no_trade(crew):
+    r = only(crew.cycle([snap(contract=None)], T0, books_after={MKT: [book(T0 + 1)]}), "prod")
+    assert r["data_status"] == "WARNING" and r["outcome"] == "BLOCKED_BY_RISK"
+
+
+def test_unknown_fee_structure_blocks_the_market(crew):
+    flat = {**SERIES_INFO, "fee_type": "flat", "fee_rates": None}
+    recs = crew.cycle([snap(series_info=flat)], T0)
+    assert all(r["outcome"] == "BLOCKED_BY_DATA_QUALITY" for r in recs) and recs
+
+
+def test_robin_quotes_the_real_rules(crew):
+    r = only(crew.cycle([snap()], T0, books_after={MKT: [book(T0 + 1)]}), "prod")
+    news = [e for e in crew.log.for_decision(r["id"]) if e.kind == "NEWS_FINDING"][0].payload
+    assert "BRTI 60-second average" in news["findings"] and news["data"]["rules_fetched"]
+    assert any(e.get("status") == "official contract text" for e in news["evidence"])
