@@ -169,6 +169,8 @@ class Engine:
         self.uptime = Uptime(self.team_store)
         from .stamps import Stamps
         self.stamps = Stamps(self)                     # which settings, models and code every bet ran under
+        from .crew_activity import CrewActivity
+        self.crew = CrewActivity()                     # Bunji Trader: which agent did each step (office + dashboard read it)
         self._restore_day_state()
         self._apply_mode()
 
@@ -186,6 +188,8 @@ class Engine:
         self.events.appendleft({"ts": ts, "kind": kind, "text": text})
         self.con.execute("INSERT INTO events VALUES (?,?,?)", (ts, kind, text))
         log.info("%s: %s", kind.upper(), text)
+        if getattr(self, "crew", None):
+            self.crew.engine_event(kind, text)
 
     def _apply_mode(self) -> None:
         """Paper only. Real-money execution was removed on Dec 8 2026 (Bunji Trader rules 1-3, 11):
@@ -437,6 +441,7 @@ class Engine:
         if self.stream:
             await self.stream.watch({tk})
         log.info("%s: started %s", cs.coin, tk)
+        self.crew.said("nami", f"Opened {tk}", market=tk)
 
     def _restore_window(self, q: dict) -> dict:
         """A window seen for the first time in this run: pick up anything already recorded for it,
@@ -1038,9 +1043,15 @@ class Engine:
         import sys
         args = ["--coin", coin] if module not in ("pooled", "losses", "event_test", "team_learn", "gate", "lagstudy", "archive",
                                                   "replay", "fillcheck", "ndx", "slowscan", "marketdata", "longhist") and coin != "ALL" else []
-        proc = await asyncio.create_subprocess_exec(sys.executable, "-m", f"btc15bot.{module}", *args,
-                                                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
-        out, _ = await proc.communicate()
+        crew_task = self.crew.job_started(module, coin)
+        try:
+            proc = await asyncio.create_subprocess_exec(sys.executable, "-m", f"btc15bot.{module}", *args,
+                                                        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+            out, _ = await proc.communicate()
+        except BaseException:
+            self.crew.job_finished(crew_task, False, "stopped")
+            raise
+        self.crew.job_finished(crew_task, proc.returncode == 0, "" if proc.returncode == 0 else f"exit code {proc.returncode}")
         for line in (out or b"").decode(errors="replace").splitlines()[-6:]:
             log.info("%s %s: %s", module, coin, line[:300])
         if proc.returncode != 0:
@@ -1242,6 +1253,23 @@ class Engine:
                 log.warning("backup failed: %s", e)
                 self.event("error", f"Nightly backup failed: {e}")
 
+    async def office_loop(self) -> None:
+        """Bunji Trader HQ (Pixel Agents office): keep it and its event-log bridge running beside the engine.
+        Optional: without Node.js the engine runs as before and says once why the office is off."""
+        from .office_bridge import OfficeKeeper
+        keeper, last = OfficeKeeper(), None
+        await asyncio.sleep(20)
+        while True:
+            try:
+                st = await asyncio.to_thread(keeper.ensure)
+                self.status["office"] = {"status": st, "url": keeper.url() if st == "running" else None}
+                if st != last:
+                    log.info("office: %s", st)
+                    last = st
+            except Exception as e:                      # noqa: BLE001 - the office never stops the engine
+                log.warning("office keeper: %s", e)
+            await asyncio.sleep(60)
+
     async def run(self) -> None:
         from .server import start_server
         await self.backfill_brti()
@@ -1256,7 +1284,7 @@ class Engine:
         tasks.append(asyncio.create_task(self.learn_loop()))
         for job in (kraken_futures(self.futures), coinbase_market(self.futures), self.news.calendar_loop(),
                     self.news.headlines_loop(), self.news.status_loop(), self.housekeeping_loop(), self.team_jobs_loop(),
-                    self.desk.board_loop(), self.uptime.loop()):
+                    self.desk.board_loop(), self.uptime.loop(), self.office_loop()):
             tasks.append(asyncio.create_task(job))
         await start_server(self, self.cfg.server_port)
         async with Kalshi(self.cfg.kalshi_base, self.cfg.series_ticker) as k:
