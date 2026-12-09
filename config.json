@@ -1,0 +1,32 @@
+{
+  "db_path": "data/btc15.sqlite",
+  "kalshi_base": "https://external-api.kalshi.com/trade-api/v2",
+  "series_ticker": "KXBTC15M",
+  "kalshi_poll_seconds": 2.0,
+  "spot_sources": [
+    "kraken",
+    "coinbase"
+  ],
+  "vol_halflife_seconds": 300.0,
+  "vol_floor_annual": 0.2,
+  "settle_average_seconds": 60.0,
+  "stake_dollars": 10.0,
+  "min_edge": 0.04,
+  "entry_min_secs_in": 120,
+  "entry_max_secs_in": 720,
+  "min_price": 0.2,
+  "max_price": 0.85,
+  "trade_hours_et": [
+    0,
+    24
+  ],
+  "max_bets_per_window": 1,
+  "daily_loss_limit_dollars": 50.0,
+  "live_trading": false,
+  "live_max_bet_dollars": 1.0,
+  "live_daily_loss_dollars": 3.0,
+  "live_total_budget_dollars": 5.0,
+  "maker_enabled": false,
+  "live_strategy": "taker",
+  "news_stand_aside": true
+}

@@ -1,0 +1,12 @@
+data/
+models/
+.venv/
+__pycache__/
+.pytest_cache/
+web/vendor/
+Exports/
+*.sqlite*
+*.pem
+kalshi_key.txt
+Bunji.txt
+*.log

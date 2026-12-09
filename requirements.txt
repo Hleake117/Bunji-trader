@@ -1,0 +1,4 @@
+aiohttp>=3.9
+websockets>=12
+cryptography>=42
+numpy>=1.26

@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bunji</title>
+<link rel="stylesheet" href="/static/app.css">
+<link rel="icon" href="/static/icon.png">
+</head>
+<body>
+<nav class="side" aria-label="Main">
+  <div class="brand"><div class="brand-mark" aria-hidden="true"></div><div><b>Bunji</b><small>Crypto 15-minute desk</small></div></div>
+  <div class="nav">
+    <a href="#live" data-page="live"><svg viewBox="0 0 24 24"><path d="M3 17l5-6 4 3 5-7 4 4"/></svg>Live</a>
+    <a href="#today" data-page="today"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4M8 14l2.5 2.5L16 12"/></svg>Today</a>
+    <a href="#performance" data-page="performance"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Performance</a>
+    <a href="#calls" data-page="calls"><svg viewBox="0 0 24 24"><path d="M5 12l4 4 10-10"/></svg>Calls</a>
+    <a href="#team" data-page="team"><svg viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="3"/><circle cx="5" cy="11" r="2"/><circle cx="19" cy="11" r="2"/><path d="M6.5 20c0-3.2 2.4-5.5 5.5-5.5s5.5 2.3 5.5 5.5M2 19c0-2 1.3-3.6 3-3.9M22 19c0-2-1.3-3.6-3-3.9"/></svg>Team</a>
+    <a href="#learning" data-page="learning"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>Learning</a>
+    <a href="#research" data-page="research"><svg viewBox="0 0 24 24"><path d="M10 4a6 6 0 104.2 10.2L20 20"/></svg>Research</a>
+    <a href="#data" data-page="data"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/></svg>Data</a>
+    <a href="#settings" data-page="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Settings</a>
+  </div>
+  <div class="coin-pick" id="coinPick" role="radiogroup" aria-label="Coin"></div>
+  <div class="side-foot">
+    <div class="mode-pill"><span class="dot" id="modeDot"></span><div style="flex:1"><div id="modeText">Connecting…</div><div class="faint" style="font-size:12px" id="balanceText"></div></div><button class="btn danger" id="stopSide" hidden style="padding:4px 9px;font-size:12px">Stop</button></div>
+    <div class="feeds" id="feeds"></div>
+  </div>
+</nav>
+
+<main>
+<!-- LIVE -->
+<section class="page" id="page-live">
+  <div class="board" id="board" aria-label="All coins right now"></div>
+  <div class="live-head">
+    <div><div class="clock" id="clock">--:--</div><div class="clock-sub" id="clockSub">Waiting for the next window</div></div>
+    <div><div class="progress" aria-hidden="true"><i id="prog"></i><b></b></div><div class="faint" style="font-size:12px;display:flex;justify-content:space-between"><span>0:00</span><span>settles on the 60-second average</span><span>15:00</span></div></div>
+    <div class="price-now"><div class="faint" style="font-size:12.5px" id="priceLabel">BTC (BRTI)</div><div class="big" id="priceNow">—</div><div id="gapNow" class="muted"></div></div>
+  </div>
+  <div class="live-grid">
+    <div class="grid">
+      <div class="panel">
+        <h2 id="windowTitle">Current window</h2>
+        <div class="legend"><span><i style="border-color:var(--amber)"></i><span id="legendIdx">BTC (BRTI)</span></span><span><i class="dash" style="border-color:var(--ink-2)"></i>Target to beat</span><span><i style="border-color:var(--amber);opacity:.5;border-top-width:8px"></i>Final-minute average</span></div>
+        <div class="chart-box"><canvas id="priceChart" role="img" aria-label="Index price in the current 15-minute window against the target"></canvas></div>
+      </div>
+      <div class="panel">
+        <h2 id="probTitle">Chance BTC finishes up</h2>
+        <div class="legend"><span><i style="border-color:var(--blue)"></i>Bunji's model</span><span><i class="dash" style="border-color:var(--market)"></i>Kalshi price</span><span><i style="border-color:var(--amber);border-top-width:0;width:9px;height:9px;border-radius:50%;background:var(--amber)"></i>Bets</span><span><i style="border-top-width:0;width:8px;height:8px;transform:rotate(45deg);background:var(--amber)"></i>Resting order filled</span></div>
+        <div class="chart-box short"><canvas id="probChart" role="img" aria-label="Model probability and Kalshi price over the window"></canvas></div>
+      </div>
+    </div>
+    <div class="instrument">
+      <div class="panel">
+        <h2>Right now</h2>
+        <div class="odds"><div><div class="l">Bunji says up</div><div class="v" id="pModel">—</div></div><div><div class="l">Kalshi says up</div><div class="v" id="pMarket">—</div></div></div>
+        <div class="edge-line"><span class="muted">Best edge after fees</span><span class="v" id="edgeNow">—</span></div>
+        <div class="decision" id="decision">—</div>
+        <div class="decision" id="makerStatus" hidden></div>
+        <dl class="facts" id="facts"></dl>
+      </div>
+      <div class="panel"><h2>Order book</h2><div class="book" id="book"><div class="empty">Loading</div></div></div>
+    </div>
+  </div>
+  <div class="panel" style="margin-top:16px"><h2>Recent windows</h2><div class="tape" id="tape"></div></div>
+  <div class="panel" style="margin-top:16px"><h2>Activity</h2><div class="feed" id="feed"></div></div>
+</section>
+
+<!-- TODAY -->
+<section class="page" id="page-today">
+  <header class="top"><div><h1 id="todayTitle">Today</h1><div class="sub" id="todaySub">Every paper book's results for the day, New York time. Updates every 15 seconds.</div></div>
+    <div style="display:flex;gap:10px;align-items:center">
+      <div class="seg" id="todayNav"><button data-d="prev" aria-label="Previous day">‹</button><button data-d="today" class="on">Today</button><button data-d="next" aria-label="Next day">›</button></div>
+      <button class="btn" id="todayCsv">Save as spreadsheet</button></div></header>
+  <div class="hero-stats" id="todayStats"></div>
+  <div class="panel"><h2>Profit through the day</h2><div class="chart-box" style="height:300px"><canvas id="todayChart" role="img" aria-label="Each paper book's running profit through the day"></canvas></div><div class="team-note" id="todayChartNote"></div></div>
+  <div class="panel" style="margin-top:16px"><h2>Every book</h2><div class="table-wrap"><table id="todayBooks"></table></div><div class="team-note" id="todayBooksNote"></div></div>
+  <div class="two" style="margin-top:16px">
+    <div class="panel"><h2>Profit by coin</h2><div class="table-wrap"><table id="todayCoins"></table></div></div>
+    <div class="panel"><h2>Open bets now</h2><div class="table-wrap"><table id="todayOpen"></table></div></div>
+  </div>
+  <div class="panel" style="margin-top:16px"><h2>Every settled bet</h2><div class="table-wrap" style="max-height:560px;overflow:auto"><table id="todayBets"></table></div><div class="team-note" id="todayBetsNote"></div></div>
+</section>
+
+<!-- PERFORMANCE -->
+<section class="page" id="page-performance">
+  <header class="top"><div><h1>Performance</h1><div class="sub" id="perfSub">Every bet the bot made, settled against Kalshi's results, after fees.</div></div>
+    <div style="display:flex;gap:10px;align-items:center"><button class="btn" id="exportCsv">Export CSV</button>
+    <div class="seg" id="perfMode"><button data-v="paper" class="on">Paper bets</button><button data-v="forward">Forward test</button><button data-v="maker">Resting orders</button><button data-v="live">Real money</button></div></div></header>
+  <div class="hero-stats" id="perfStats"></div>
+  <div class="two">
+    <div class="panel"><h2>Profit over time</h2><div class="chart-box" style="height:260px"><canvas id="curveChart" role="img" aria-label="Cumulative profit"></canvas></div></div>
+    <div class="panel"><h2>By day</h2><div class="chart-box" style="height:260px"><canvas id="dayChart" role="img" aria-label="Profit by day"></canvas></div></div>
+  </div>
+  <div class="panel" style="margin-top:16px"><h2>Win rate against the win rate it needed</h2><div class="table-wrap"><table id="edgeTable"></table></div><div class="team-note" id="edgeNote"></div></div>
+  <div class="three" style="margin-top:16px">
+    <div class="panel"><h2>Return by entry minute</h2><div class="bars" id="byMinute"></div></div>
+    <div class="panel"><h2>Return by price paid</h2><div class="bars" id="byPrice"></div></div>
+    <div class="panel"><h2>Return by coin, side and hour</h2><div class="bars" id="byCoin"></div><div class="bars" id="bySide" style="margin-top:12px"></div><div class="bars" id="byHour" style="margin-top:12px"></div></div>
+  </div>
+  <div class="panel" style="margin-top:16px"><h2>All bets</h2><div class="table-wrap"><table id="tradeTable"></table></div></div>
+</section>
+
+<!-- CALLS -->
+<section class="page" id="page-calls">
+  <header class="top"><div><h1>Calls</h1><div class="sub">At minute <span id="callMinute">5</span> of every window the bot calls Up or Down, whether or not it bets. Here's how often it's right, and how that compares with Kalshi's own price.</div></div></header>
+  <div class="hero-stats" id="callStats"></div>
+  <div class="two">
+    <div class="panel"><h2>When it says 70%, does it happen 70% of the time?</h2><div class="chart-box" style="height:280px"><canvas id="calibChart" role="img" aria-label="Calibration of predicted probability against actual results"></canvas></div></div>
+    <div class="panel"><h2>Accuracy by confidence</h2><div class="bars" id="confBars"></div></div>
+  </div>
+  <div class="panel" style="margin-top:16px"><h2>Every call</h2><div class="table-wrap"><table id="callTable"></table></div></div>
+</section>
+
+<!-- TEAM -->
+<section class="page" id="page-team">
+  <header class="top"><div><h1>Team</h1><div class="sub">Bunji leads and is the only bot that bets. The others report to it. A bot that is recording is collecting data for its test and doesn't change any bet yet. The data watchdog is the exception: it holds a coin back while that coin's data is broken.</div></div></header>
+  <div class="roster" id="roster"><div class="empty">Loading the team</div></div>
+  <div class="team-cols one">
+    <div class="panel"><h2>Scoreboard: every bot's answers, graded</h2>
+      <div class="table-wrap"><table id="ansTable"></table></div>
+      <h2 style="margin-top:18px">Paper books</h2>
+      <div class="table-wrap"><table id="bookTable"></table></div>
+      <div id="boardNote" class="team-note"></div></div>
+  </div>
+  <div class="team-cols one">
+    <div class="panel"><h2>Decision rule for Dec 14–18, written in advance</h2><div id="gateBox"></div><div class="table-wrap"><table id="gateTable"></table></div><div id="gateNote" class="team-note"></div></div>
+  </div>
+  <div class="team-cols one">
+    <div class="panel"><h2>Risk manager</h2><div id="riskBox"></div></div>
+  </div>
+  <div class="team-cols">
+    <div class="panel"><h2>Volatility fix</h2><div class="table-wrap"><table id="vfTable"></table></div><div id="vfNote" class="team-note"></div></div>
+    <div class="panel"><h2>Do Kalshi's prices lag the index?</h2><div class="table-wrap"><table id="lagTable"></table></div><div id="lagNote" class="team-note"></div></div>
+  </div>
+  <div class="team-cols one">
+    <div class="panel"><h2>Fill check: did Kalshi really trade at our paper price?</h2><div class="table-wrap"><table id="fillTable"></table></div><div id="fillNote" class="team-note"></div></div>
+  </div>
+  <div class="team-cols">
+    <div class="panel"><h2>Online learner</h2><div class="table-wrap"><table id="onlineTable"></table></div><div id="onlineNote" class="team-note"></div></div>
+    <div class="panel"><h2>Nasdaq-100 test</h2><div id="ndxBox"></div><div id="ndxNote" class="team-note"></div></div>
+  </div>
+  <div class="team-cols one">
+    <div class="panel"><h2>Data kept for testing and training</h2><div id="dataBox"></div>
+      <div class="table-wrap"><table id="keepTable"></table></div>
+      <h2 style="margin-top:18px">Weekly replay on history the models never saw</h2>
+      <div class="table-wrap"><table id="replayTable"></table></div><div id="dataNote" class="team-note"></div></div>
+  </div>
+  <div class="team-cols">
+    <div class="panel"><h2>Always on</h2><div id="upBox"></div><div id="upGaps"></div><div id="upNote" class="team-note"></div></div>
+    <div class="panel"><h2>Team learning</h2><div id="tlBox"></div><div id="tlNote" class="team-note"></div></div>
+  </div>
+  <div class="team-cols">
+    <div class="panel"><h2>Data watchdog</h2><div class="table-wrap"><table id="wdTable"></table></div><div id="wdChanges" class="team-note"></div></div>
+    <div class="panel"><h2>Futures and spot, recorded for the lead test</h2><div class="table-wrap"><table id="futTable"></table></div><div id="futNote" class="team-note"></div></div>
+  </div>
+  <div class="team-cols one">
+    <div class="panel"><h2>Auditor</h2><div class="table-wrap"><table id="audTable"></table></div><div id="audNote" class="team-note"></div></div>
+    <div class="panel"><h2>Loss investigator</h2><div id="lossSum" style="margin-bottom:10px"></div><div class="table-wrap"><table id="lossTable"></table></div><div id="lossLatest" style="margin-top:12px"></div><div id="lossNote" class="team-note"></div></div>
+  </div>
+  <div class="team-cols">
+    <div class="panel"><h2>Scheduled events</h2><div id="evList"></div><div id="evTest" style="margin-top:12px"></div><div id="calSrc" class="team-note"></div></div>
+    <div class="panel"><h2>Headlines</h2><div id="noticeList"></div><div id="headList"></div><div id="feedNote" class="team-note"></div></div>
+  </div>
+</section>
+
+<!-- LEARNING -->
+<section class="page" id="page-learning">
+  <header class="top"><div><h1 id="learnTitle">Learning</h1><div class="sub">The bot retrains on Kalshi's history, diagnoses every losing bet and turns patterns that keep losing into rules it avoids.</div></div>
+    <button class="btn" id="learnNow">Retrain now</button></header>
+  <div class="verdict" id="verdict"></div>
+  <div class="two">
+    <div class="panel"><h2>What leads to losses</h2><div class="table-wrap"><table id="diagTable"></table></div></div>
+    <div class="panel"><h2>Rules it follows now</h2><div id="watchouts"></div><h2 style="margin-top:18px">Model</h2><dl class="facts" id="modelFacts"></dl></div>
+  </div>
+  <div class="panel" style="margin-top:16px"><h2>Losing bets, explained</h2><div class="grid" id="postMortems" style="grid-template-columns:repeat(auto-fill,minmax(320px,1fr))"></div></div>
+</section>
+
+<!-- RESEARCH -->
+<section class="page" id="page-research">
+  <header class="top"><div><h1 id="resTitle">Research</h1><div class="sub">Backtests on Kalshi's real prices. Each model and rule is fitted on the oldest 60% of windows, chosen on the next 20%, and judged on the newest 20%, which it never saw.</div></div></header>
+  <div class="panel" style="margin-bottom:16px"><h2>All coins</h2><div class="table-wrap"><table id="coinTable"></table></div></div>
+  <div class="hero-stats" id="resStats"></div>
+  <div class="two">
+    <div class="panel"><h2>Return by entry minute (unseen windows)</h2><div class="chart-box" style="height:260px"><canvas id="timingChart" role="img" aria-label="Return by entry minute"></canvas></div></div>
+    <div class="panel"><h2>Bunji vs Kalshi accuracy by minute <span class="faint" style="font-weight:400">(below zero: Bunji more accurate)</span></h2><div class="chart-box" style="height:260px"><canvas id="accChart" role="img" aria-label="Prediction error by minute, model versus Kalshi"></canvas></div></div>
+  </div>
+  <div class="panel" style="margin-top:16px"><h2>Best rules on older windows, and how they did on newer ones</h2><div class="table-wrap"><table id="ruleTable"></table></div></div>
+  <div class="panel" style="margin-top:16px"><h2>Does the best rule hold up over time?</h2><div class="sub" style="margin:-6px 0 12px">The model is refitted on everything before each period, then the rule is tested on that period alone. A real edge should make money in most periods, not just one.</div><div class="table-wrap"><table id="wfTable"></table></div></div>
+  <div class="panel" style="margin-top:16px"><h2>Resting orders (no fee)</h2><div id="makerBox" class="muted">Running once Kalshi's trade history finishes downloading.</div></div>
+</section>
+
+<!-- DATA -->
+<section class="page" id="page-data">
+  <header class="top"><div><h1>Data</h1><div class="sub">What Bunji has learned from: Kalshi's past windows and minute prices, the CF index each coin settles on, and second-by-second trades. Downloads run in the background and step aside around each quarter-hour so live trading comes first.</div></div></header>
+  <div class="panel"><h2>Downloads</h2><div id="dlBox" class="grid"></div></div>
+  <div class="panel" style="margin-top:16px"><h2>History by coin</h2><div class="table-wrap"><table id="dataTable"></table></div></div>
+</section>
+
+<!-- SETTINGS -->
+<section class="page" id="page-settings">
+  <header class="top"><div><h1>Settings</h1><div class="sub">Changes apply to the next decision. Real money only runs when you switch it on here.</div></div></header>
+  <div class="panel"><h2>Mode</h2>
+    <div class="seg" id="modeSeg"><button data-v="paused">Paused</button><button data-v="paper">Paper</button><button data-v="live">Real money</button></div>
+    <div class="sub" id="modeHelp"></div>
+    <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap"><button class="btn" id="restartBtn">Restart engine</button><span class="faint" style="align-self:center">Reloads the bot after an update. Takes about 15 seconds.</span>
+      <span style="flex:1"></span><button class="btn danger" id="stopAll">Stop all trading</button></div>
+    <div class="faint" style="font-size:12.5px;margin-top:8px">Stop all trading pauses Bunji and cancels every real order it has resting. Your own manual Kalshi orders are never touched.</div>
+  </div>
+  <div class="two" style="margin-top:16px">
+    <div class="panel"><h2>Trading rules</h2><div class="form" id="rulesForm"></div>
+      <div style="margin-top:16px;display:flex;gap:10px;align-items:center"><button class="btn primary" id="saveRules">Save rules</button><span class="faint" id="rulesSource"></span></div></div>
+    <div class="panel"><h2>Kalshi account</h2><dl class="facts" id="acctFacts"></dl><h2 style="margin-top:16px">Open positions</h2><div id="positions" class="muted"></div></div>
+  </div>
+</section>
+</main>
+
+<dialog id="liveDialog">
+  <h2>Switch to real money?</h2>
+  <p class="muted">The bot will place real orders on your Kalshi account within these limits. Backtests have not yet shown a reliable edge, so losses are likely.</p>
+  <dl class="facts" id="liveLimits"></dl>
+  <div class="field" style="margin-top:14px"><label for="liveConfirm">Type LIVE to confirm</label><input id="liveConfirm" autocomplete="off"></div>
+  <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px"><button class="btn" id="liveCancel">Cancel</button><button class="btn danger" id="liveGo">Start real-money trading</button></div>
+</dialog>
+<div class="toast" id="toast"></div>
+<script>
+/* Independent update watcher: reloads the window when Bunji is updated, even if app.js fails. */
+(function () { let first = null;
+  setInterval(async () => { try { const r = await fetch("/api/state"); const j = await r.json();
+    if (first === null) first = j.build; else if (j.build !== first) location.reload(); } catch (e) {} }, 5000); })();
+</script>
+<script src="/static/vendor/chart.umd.min.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
