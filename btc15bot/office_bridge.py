@@ -223,8 +223,10 @@ class Bridge:
 def find_node() -> str | None:
     """node on PATH, or where Homebrew, the installer, nvm or volta put it (launchd's PATH is short)."""
     home = Path.home()
-    cands = [shutil.which("node"), "/opt/homebrew/bin/node", "/usr/local/bin/node", str(home / ".volta/bin/node")]
+    cands = [shutil.which("node"), "/opt/homebrew/bin/node", "/usr/local/bin/node", str(home / ".homebrew/bin/node"),
+             str(home / ".volta/bin/node"), str(home / ".local/bin/node")]
     cands += sorted(glob.glob(str(home / ".nvm/versions/node/*/bin/node")), reverse=True)
+    cands += [str(home / ".bun/bin/bun")]          # Bun runs the bundled office too, if that is all there is
     for c in cands:
         if c and os.path.isfile(c) and os.access(c, os.X_OK):
             return c
