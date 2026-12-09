@@ -69,9 +69,9 @@ async function pollState() {
   try {
     STATE = await api("/api/state");
     const m = STATE.mode;
-    $("#modeDot").className = "dot " + (m === "live" ? "warn" : m === "paper" ? "ok" : "");
-    $("#modeText").textContent = m === "live" ? "Real money" : m === "paper" ? "Paper trading" : "Paused";
-    $("#stopSide").hidden = m !== "live";
+    $("#modeDot").className = "dot " + (m === "paper" ? "ok" : "");
+    $("#modeText").textContent = m === "paper" ? "Paper trading" : "Paused";
+    $("#stopSide").hidden = m !== "paper";
     $("#balanceText").textContent = STATE.balance != null ? "Kalshi balance $" + (+STATE.balance).toFixed(2) : (STATE.key ? "" : "No Kalshi key");
     const ex = STATE.feeds.exchanges || {}, cs = STATE.coins || [];
     const nOk = cs.filter(c => c.ok).length;
@@ -220,8 +220,7 @@ async function loadPerf() {
   const o = d.orders || {}, posted = Object.entries(o).filter(([k]) => k !== "void").reduce((a, [, b]) => a + b, 0);
   $("#perfSub").textContent = perfMode === "maker"
     ? `Paper resting orders: bids placed below Bunji's fair value that only count when a real Kalshi trade goes through the price. No fee. ${posted} placed, ${o.filled || 0} filled, ${o.cancelled || 0} expired unfilled.`
-    : perfMode === "live" ? "Real orders on your Kalshi account, at the prices actually filled, after fees."
-    : perfMode === "forward" ? "The learner's current best rule, paper-traded exactly as written on new windows. This is the check that matters before real money: does the backtest hold up live?"
+    : perfMode === "forward" ? "The learner's current best rule, paper-traded exactly as written on new windows. This is the check that matters: does the backtest hold up on new windows?"
     : "Every paper bet the bot made at the asking price, settled against Kalshi's results, after fees.";
   $("#perfStats").innerHTML = statBox("Net profit", money(s.pnl), `${s.settled} settled · ${s.open} open`, cls(s.pnl)) +
     statBox("Return on money invested", pct(s.roi, 1, true), "Profit ÷ total staked $" + (s.staked || 0).toFixed(2), cls(s.roi)) +
@@ -255,7 +254,7 @@ async function loadPerf() {
       <td class="r">${x.p_model != null ? pct(x.p_model, 0) : "—"}</td><td class="r">${x.edge != null ? (x.edge * 100).toFixed(1) : "—"}</td>
       <td>${x.result ? (x.pnl > 0 ? '<span class="chip up">Won</span>' : '<span class="chip down">Lost</span>') : '<span class="chip neutral">Open</span>'}</td><td class="r ${cls(x.pnl)}">${money(x.pnl)}</td></tr>
       ${x.diagnosis ? `<tr class="detail" hidden data-for="${x.id}"><td colspan="10">${esc(x.diagnosis)}</td></tr>` : ""}`).join("")
-    : `<tr><td colspan="10" class="empty">${perfMode === "live" ? "No real-money bets yet. Real money is off until you switch it on in Settings." : perfMode === "maker" ? "No resting orders have filled yet. They're placed in the first minutes of each window." : perfMode === "forward" ? "No forward-test bets yet. They start once a coin's model is trained and its rule finds a qualifying price." : "No bets yet. The bot bets only when it finds an edge."}</td></tr>`) + "</tbody>";
+    : `<tr><td colspan="10" class="empty">${perfMode === "maker" ? "No resting orders have filled yet. They're placed in the first minutes of each window." : perfMode === "forward" ? "No forward-test bets yet. They start once a coin's model is trained and its rule finds a qualifying price." : "No bets yet. The bot bets only when it finds an edge."}</td></tr>`) + "</tbody>";
   $$("tr.click", t).forEach(r => r.onclick = () => { const dr = $(`tr[data-for="${r.dataset.id}"]`, t); if (dr) dr.hidden = !dr.hidden; });
 }
 function edgeC(v) { return v == null ? "—" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1) + "¢"; }
@@ -326,7 +325,7 @@ async function loadLearning() {
     const b = rep.strategy.best, te = b.test || {};
     $("#verdict").innerHTML = verdictHtml(rep.verdict, `Trained on <b>${rep.data.windows.toLocaleString()}</b> windows (${dET(rep.data.from)} – ${dET(rep.data.to)}), last run ${dET(rep.generated)} ${tET(rep.generated)}.
       Best rules on unseen windows: <b class="${cls(te.pnl)}">${pct(te.roi, 1, true)}</b> return over ${te.bets ?? 0} bets, ${pct(te.win_rate, 0)} won${rep.beats_market === false ? "; the model is not yet more accurate than Kalshi's own price" : ""}.
-      <span class="muted">${rep.verdict === "Edge looks real" ? "Start small and watch the real fills." : rep.verdict === "Promising, not proven" ? "Keep paper trading until the paper record confirms it." : "Keep paper trading; real money is not recommended."}</span>`);
+      <span class="muted">${rep.verdict === "Edge looks real" ? "Confirm it on the forward test and the fill check before trusting it." : rep.verdict === "Promising, not proven" ? "Keep paper trading until the paper record confirms it." : "Keep paper trading."}</span>`);
     $("#diagTable").innerHTML = `<thead><tr><th>Condition</th><th class="r">Share of losses</th><th class="r">Lost when present</th><th class="r">Avg profit per bet (old → new)</th></tr></thead><tbody>` +
       rep.diagnosis.filter(x => x.train || x.test).map(x => { const a = x.train || {}, b2 = x.test || {};
         return `<tr><td>${esc(TAGS[x.tag] || x.tag)}<div class="faint" style="font-size:12px">${esc(TAG_HELP[x.tag] || x.text)}</div></td><td class="r">${pct(b2.share_of_losses ?? a.share_of_losses, 0)}</td>
@@ -417,24 +416,18 @@ const FIELDS = [["stake_dollars", "Paper stake per bet ($)", "Money per paper be
   ["daily_loss_limit_dollars", "Paper daily loss limit ($)", ""], ["call_minute", "Call minute", "When each window's Up/Down call is recorded."],
   ["maker_edge", "Resting orders: bid this far below fair value", "0.04 = 4 points below Bunji's probability."],
   ["maker_max_minute", "Resting orders: latest minute to place", "Orders are placed from minute 1 to this minute and expire 60 s before the close."],
-  ["max_same_direction_per_window", "Risk: same-direction bets per window", "At most this many Up (or Down) bets across all coins in one 15 minutes. 0 turns the limit off."],
-  ["live_loss_streak_halt", "Real money: pause after this many losses in a row", "For the rest of the day. 0 turns it off."],
-  ["live_max_bet_dollars", "Real money: max per bet ($)", ""], ["live_daily_loss_dollars", "Real money: daily loss limit ($)", ""], ["live_total_budget_dollars", "Real money: total budget ($)", "The most it can ever have at stake."]];
+  ["max_same_direction_per_window", "Risk: same-direction bets per window", "At most this many Up (or Down) bets across all coins in one 15 minutes. 0 turns the limit off."]];
 async function loadSettings() {
   const s = await api("/api/settings"), c = s.config;
   $$("#modeSeg button").forEach(b => b.classList.toggle("on", b.dataset.v === c.mode));
-  $("#modeHelp").textContent = c.mode === "live" ? "Real orders are being placed within your limits." : c.mode === "paper" ? "The bot records the bets it would make, without real money." : "The bot keeps collecting data but makes no bets.";
+  $("#modeHelp").textContent = c.mode === "paper" ? "The bot records the bets it would make. Bunji is paper only: it has no way to place a real order." : "The bot keeps collecting data but makes no bets.";
   $("#rulesForm").innerHTML = FIELDS.map(([k, l, h]) => `<div class="field"><label for="f-${k}">${l}</label><input id="f-${k}" data-k="${k}" type="number" step="any" value="${c[k]}">${h ? `<div class="hint">${h}</div>` : ""}</div>`).join("") +
     `<div class="field"><label for="f-hours">Trading hours (ET, start–end)</label><input id="f-hours" value="${c.trade_hours_et[0]}-${c.trade_hours_et[1]}"></div>
-     <div class="field"><label for="f-strategy">Real money uses</label><select id="f-strategy"><option value="taker" ${c.live_strategy === "taker" ? "selected" : ""}>Paper-bet rules (takes the ask)</option><option value="resting" ${c.live_strategy === "resting" ? "selected" : ""}>Resting orders (lost money in testing)</option></select><div class="hint">Only matters when Mode is Real money. Resting orders also need "Place resting bids" on.</div></div>
      <div class="field"><label class="toggle"><input type="checkbox" id="f-maker" ${c.maker_enabled ? "checked" : ""}> Place resting bids</label><div class="hint">Off since Dec 4: most resting-bid losses were bids filled just before the price ran against them.</div></div>
      <div class="field"><label class="toggle"><input type="checkbox" id="f-newsaside" ${c.news_stand_aside !== false ? "checked" : ""}> Stand aside near scheduled releases</label><div class="hint">Skips windows from 5 minutes before a jobs, CPI or PPI release to 15 minutes after, and an hour after a Fed decision. Those windows move about twice as much.</div></div>
      <div class="field"><label class="toggle"><input type="checkbox" id="f-auto" ${c.auto_tune ? "checked" : ""}> Use the learner's rules</label><div class="hint">When on, entry minutes, price range and minimum edge come from the latest research.</div></div>
      <div class="field"><label class="toggle"><input type="checkbox" id="f-reprice" ${c.maker_reprice ? "checked" : ""}> Move resting bids with fair value</label><div class="hint">Lowers a bid when Bunji's probability falls and pulls it if no edge is left.</div></div>
-     <div class="field"><label>Coins to paper-trade</label><div class="checks" id="f-coins">${["BTC", "ETH", "SOL", "XRP", "DOGE"].map(k => `<label class="toggle"><input type="checkbox" value="${k}" ${c.coins.includes(k) ? "checked" : ""}> ${k}</label>`).join(" ")}</div><div class="hint">Adding or removing a coin takes effect after Restart engine.</div></div>
-     <div class="field"><label class="toggle"><input type="checkbox" id="f-reqedge" ${c.live_requires_edge !== false ? "checked" : ""}> Real money only after a proven edge</label><div class="hint">Real orders wait until a coin's verdict is at least "Promising, not proven". Recommended.</div></div>
-     <div class="field"><label class="toggle"><input type="checkbox" id="f-reqgate" ${c.live_requires_gate !== false ? "checked" : ""}> Real money only after the decision rule passes</label><div class="hint">The rule written down for Dec 14–18 (Team page). Recommended.</div></div>
-     <div class="field"><label>Coins allowed to use real money</label><div class="checks" id="f-livecoins">${["BTC", "ETH", "SOL", "XRP", "DOGE"].map(k => `<label class="toggle"><input type="checkbox" value="${k}" ${(c.live_coins || []).includes(k) ? "checked" : ""}> ${k}</label>`).join(" ")}</div><div class="hint">Only matters when Mode is Real money.</div></div>`;
+     <div class="field"><label>Coins to paper-trade</label><div class="checks" id="f-coins">${["BTC", "ETH", "SOL", "XRP", "DOGE"].map(k => `<label class="toggle"><input type="checkbox" value="${k}" ${c.coins.includes(k) ? "checked" : ""}> ${k}</label>`).join(" ")}</div><div class="hint">Adding or removing a coin takes effect after Restart engine.</div></div>`;
   $("#rulesSource").textContent = "Rules in use come from " + s.rules.source;
   const a = await api("/api/account"), bal = a.balance || {};
   const f = (k, v) => `<dt>${k}</dt><dd>${v}</dd>`;
@@ -445,30 +438,19 @@ async function loadSettings() {
 $("#saveRules").onclick = async () => {
   const body = {}; $$("#rulesForm input[data-k]").forEach(i => body[i.dataset.k] = +i.value);
   const h = $("#f-hours").value.split("-").map(x => +x.trim()); if (h.length === 2) body.trade_hours_et = h;
-  body.auto_tune = $("#f-auto").checked; body.live_strategy = $("#f-strategy").value; body.maker_reprice = $("#f-reprice").checked;
-  body.coins = $$("#f-coins input:checked").map(i => i.value); body.live_coins = $$("#f-livecoins input:checked").map(i => i.value);
-  body.live_requires_edge = $("#f-reqedge").checked; body.maker_enabled = $("#f-maker").checked; body.news_stand_aside = $("#f-newsaside").checked; body.live_requires_gate = $("#f-reqgate").checked;
+  body.auto_tune = $("#f-auto").checked; body.maker_reprice = $("#f-reprice").checked;
+  body.coins = $$("#f-coins input:checked").map(i => i.value);
+  body.maker_enabled = $("#f-maker").checked; body.news_stand_aside = $("#f-newsaside").checked;
   try { await api("/api/settings", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)}); toast("Rules saved"); loadSettings(); pollState(); }
   catch (e) { toast(e.message); }
 };
 $$("#modeSeg button").forEach(b => b.onclick = async () => {
   const v = b.dataset.v;
-  if (v === "live") {
-    const c = (await api("/api/settings")).config;
-    $("#liveLimits").innerHTML = `<dt>Strategy</dt><dd>${c.live_strategy === "resting" ? "Resting orders" : "Paper-bet rules"}</dd><dt>Coins</dt><dd>${esc((c.live_coins || ["BTC"]).join(", "))}</dd><dt>Waits for a proven edge</dt><dd>${c.live_requires_edge !== false ? "Yes" : "No"}</dd><dt>Max per bet</dt><dd>$${c.live_max_bet_dollars.toFixed(2)}</dd><dt>Daily loss limit</dt><dd>$${c.live_daily_loss_dollars.toFixed(2)}</dd><dt>Total budget</dt><dd>$${c.live_total_budget_dollars.toFixed(2)}</dd>`;
-    $("#liveConfirm").value = ""; $("#liveDialog").showModal(); return;
-  }
   await api("/api/settings", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({mode: v})});
   toast(v === "paper" ? "Paper trading" : "Paused"); loadSettings(); pollState();
 });
-$("#liveCancel").onclick = () => $("#liveDialog").close();
-$("#liveGo").onclick = async () => {
-  try { await api("/api/settings", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({mode: "live", confirm: $("#liveConfirm").value.trim()})});
-    $("#liveDialog").close(); toast("Real-money trading is on"); loadSettings(); pollState(); }
-  catch (e) { toast(e.message); }
-};
 async function stopAll() {
-  try { const r = await api("/api/stop", {method: "POST"}); toast(`Stopped. ${r.cancelled} real order(s) cancelled.`); pollState(); if (current === "settings") loadSettings(); }
+  try { const r = await api("/api/stop", {method: "POST"}); toast(`Stopped. ${r.cancelled} resting paper order(s) cancelled.`); pollState(); if (current === "settings") loadSettings(); }
   catch (e) { toast("Stop failed: " + e.message); }
 }
 $("#stopAll").onclick = stopAll; $("#stopSide").onclick = stopAll;
@@ -519,7 +501,7 @@ async function loadToday() {
     statBox("Traded at our price", allSettled ? pct(allReal / allSettled, 0) : "—", `${allReal} of ${allSettled} settled bets, checked on Kalshi's trade tape`,
             allSettled ? (allReal / allSettled >= 0.8 ? "pos" : allReal / allSettled < 0.65 ? "neg" : "") : "") +
     statBox("Open bets now", String(d.open.length), d.open.length ? [...new Set(d.open.map(o => o.name.replace("Book: ", "")))].join(", ") : (d.is_today ? "None right now" : "")) +
-    statBox("Real-money check", gl[1], esc((g.why || "").slice(0, 90)), gl[0]);
+    statBox("Decision gate", gl[1], esc((g.why || "").slice(0, 90)), gl[0]);
   // profit through the day
   const ds = Object.keys(TODAY_COLORS).filter(k => (d.curves[k] || []).length).map(k => {
     const pts = d.curves[k].map(([t, v]) => ({x: t * 1000, y: v}));
@@ -771,16 +753,15 @@ function renderGate(G) {
   $("#gateTable").innerHTML = `<thead><tr><th>Coin</th><th class="r">Judged bets</th><th class="r">Edge per contract</th><th class="r">95% range</th><th class="r">Beats Kalshi</th><th>Auditor</th><th>Verdict</th></tr></thead><tbody>` +
     row("All coins", a) + Object.entries(G.coins || {}).map(([c, x]) => row(c, x)).join("") + "</tbody>";
   $("#gateNote").textContent = `Judged: forward-test bets from ${dET(G.start)} onward; the decision is read from ${dET(G.decide_from)}. Pass needs the whole edge range above zero, Bunji beating Kalshi's price with t ≥ 3, and the auditor not rejecting the coin. Fail: the edge range sits below 1¢. Anything else: inconclusive, keep paper trading. ` +
-    (a.detectable_c != null ? `With the bets so far, only an edge of about ${a.detectable_c.toFixed(1)}¢ per contract or more could pass. ` : "") + "Real money for a coin also needs its gate to read Pass.";
+    (a.detectable_c != null ? `With the bets so far, only an edge of about ${a.detectable_c.toFixed(1)}¢ per contract or more could pass. ` : "") + "Bunji trades on paper only: a Pass is evidence for you to review, not a switch to real money.";
 }
 function renderRisk(R) {
   const c = R.corr || {};
   $("#riskBox").innerHTML = `<dl class="facts"><dt>Same-direction limit</dt><dd>${R.cap ? `At most ${R.cap} Up (or Down) bets per window across all coins` : "Off"}</dd>
     <dt>Held back today</dt><dd>${R.held_today || 0}</dd>
     <dt>How much the coins move together</dt><dd>${c.rho != null ? `Correlation ${c.rho.toFixed(2)} over ${c.windows} windows: five bets in one window count as about ${c.effective.toFixed(1)}` : `Measuring (${c.windows || 0} windows so far)`}</dd>
-    <dt>Real-money losing streak</dt><dd>${R.streak_halt ? `Pauses for the day after ${R.streak_halt} losses in a row` : "Off"}</dd>
     <dt>Settings stamp</dt><dd>${esc(R.stamp || "—")}</dd></dl>
-    <div class="team-note">The limit applies to Bunji's own bets and to real money. The forward test and the bots' books are left as written, so they still measure the rules themselves. Every bet records the settings stamp it ran under.</div>`;
+    <div class="team-note">The limit applies to Bunji's own paper bets. The forward test and the bots' books are left as written, so they still measure the rules themselves. Every bet records the settings stamp it ran under.</div>`;
 }
 function renderUptime(U) {
   const p = U.power || {}, share = v => v == null ? "—" : pct(v, 1);
@@ -831,7 +812,7 @@ function renderAudits(A) {
   $("#audNote").textContent = "Shuffle test: how often Bunji's disagreements with Kalshi, moved to random windows, did as well as the real result after the same rule search (under 0.05 is what a real edge looks like). " +
     "Overfitting risk: how often the rule that looked best in one half of the history ranked in the bottom half on the other half. Deflated Sharpe: the chance the chosen rule beats the best of that many tries on pure noise. " +
     (fills ? `${fills} paper bets paid a different price or fee than Kalshi showed. ` : "Paper bets all paid the price and fee Kalshi showed. ") +
-    (flags.length ? "Look into: " + flags.join("; ") + "." : "No signs of future data leaking into the model.") + " The auditor can hold real money back for a coin; it never adds a bet.";
+    (flags.length ? "Look into: " + flags.join("; ") + "." : "No signs of future data leaking into the model.") + " The auditor's verdict is evidence for review; it never adds a bet.";
 }
 function renderLosses(L) {
   if (!L) { $("#lossSum").textContent = "Runs every 30 minutes."; $("#lossTable").innerHTML = ""; $("#lossLatest").innerHTML = ""; $("#lossNote").textContent = ""; return; }

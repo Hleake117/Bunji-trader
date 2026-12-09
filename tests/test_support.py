@@ -121,30 +121,13 @@ def test_event_vol_test_finds_wilder_windows():
     assert v["windows"] == 2 and v["typical_ratio"] == pytest.approx(4.0)
 
 
-def test_auditor_can_hold_real_money_back(tmp_path):
-    import json
-    from btc15bot.config import Config
-    from btc15bot.engine import Engine
-    cfg = Config()
-    cfg.db_path = str(tmp_path / "b.sqlite")
-    cfg.coins = ["BTC"]
-    e = Engine(cfg)
-    e.coins["BTC"].predictor.spec = {"verdict": "Promising, not proven"}
-    w = {"ticker": "KXBTC15M-T", "coin": "BTC"}
-    assert not e._live_ok(dict(w))                       # the decision gate hasn't been checked yet
-    (tmp_path / "gate.json").write_text(json.dumps({"coins": {"BTC": {"verdict": "pass", "why": ""}}}))
-    assert e._live_ok(w)
-    (tmp_path / "audit_BTC.json").write_text(json.dumps({"status": "not_shown", "line": "no edge shown"}))
-    assert not e._live_ok(dict(w))
-
-
 def test_news_bot_stands_aside_near_releases():
     from btc15bot.config import Config
     from btc15bot.engine import Engine
     cfg = Config()
     cfg.db_path = ":memory:"
     cfg.coins = ["BTC"]
-    assert cfg.maker_enabled is False and cfg.live_strategy == "taker" and cfg.news_stand_aside is True
+    assert cfg.maker_enabled is False and cfg.news_stand_aside is True
     e = Engine(cfg)
     cpi = newsfeed._at("2026-12-10", 8, 30)
     assert e._news_aside({"open": cpi, "close": cpi + 900}) == "CPI at 8:30 AM"

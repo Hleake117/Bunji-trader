@@ -1,4 +1,4 @@
-"""The trading engine: live data, model, decisions, paper/live trades, calls, post-mortems, learning.
+"""The trading engine: live data, model, decisions, paper trades, calls, post-mortems, learning.
 Runs together with the local app server (server.py). Start with:  python -m btc15bot.engine
 """
 from __future__ import annotations
@@ -149,8 +149,7 @@ class Engine:
                 except Exception as e:
                     log.warning("feed recorder off: %s", e)
         except Exception as e:
-            log.warning("no Kalshi key (%s): using exchange prices, no live trading", e)
-        self.live = None
+            log.warning("no Kalshi key (%s): using exchange prices, no index stream", e)
         self.windows: dict[str, dict] = {}         # ticker -> live window state for the app (all coins)
         self.orderbook: dict = {}
         self.events: deque = deque(maxlen=200)
@@ -189,18 +188,13 @@ class Engine:
         log.info("%s: %s", kind.upper(), text)
 
     def _apply_mode(self) -> None:
-        if self.cfg.mode == "live" and self.signer:
-            if self.live is None:
-                from .live import LiveTrader
-                self.live = LiveTrader(self.cfg, self.con, notify=self.notify)
-            self.event("mode", f"LIVE trading on ({'resting orders' if self.cfg.live_strategy == 'resting' else 'taking the ask'}): max ${self.cfg.live_max_bet_dollars:.2f}/bet, "
-                               f"${self.cfg.live_daily_loss_dollars:.2f} daily loss, "
-                               f"${self.cfg.live_total_budget_dollars:.2f} total budget")
-        else:
-            self.live = None
+        """Paper only. Real-money execution was removed on Dec 8 2026 (Bunji Trader rules 1-3, 11):
+        no code here can send an order to Kalshi. A config that still says "live" is read as paper."""
+        if self.cfg.mode not in ("paused", "paper"):
+            self.cfg.mode = "paper"
 
     def notify(self, title: str, text: str) -> None:
-        """A macOS notification (Notification Center), for anything involving real money or a problem."""
+        """A macOS notification (Notification Center), for a stop or a problem."""
         import sys
         if sys.platform != "darwin":
             return
@@ -214,34 +208,27 @@ class Engine:
             pass
 
     async def stop_all(self) -> int:
-        """Kill switch: pause all trading and cancel every real order Bunji has resting."""
-        live = self.live
+        """Kill switch: pause all paper trading and cancel every resting paper order. Returns how many."""
         self.set_mode("paused")
         n = 0
-        if live:
-            try:
-                n = await live.cancel_all_mine()
-            except Exception as e:
-                self.event("error", f"cancelling real orders failed: {e}")
         for w in self.windows.values():
             o = w.get("maker")
             if o and o["status"] == "resting":
                 o["status"] = "cancelled"
+                n += 1
                 self.con.execute("UPDATE maker_orders SET status='cancelled' WHERE id=?", (o["id"],))
         self.con.commit()
-        self.event("stop", f"Stopped all trading. Cancelled {n} real resting order(s).")
-        self.notify("Stopped", f"All trading paused; {n} real order(s) cancelled")
+        self.event("stop", f"Stopped all paper trading. Cancelled {n} resting paper order(s).")
+        self.notify("Stopped", f"All paper trading paused; {n} resting paper order(s) cancelled")
         return n
 
     def set_mode(self, mode: str) -> None:
+        if mode not in ("paused", "paper"):
+            raise ValueError(f"unknown mode {mode!r}: Bunji trades on paper only")
         self.cfg.mode = mode
-        self.cfg.live_trading = mode == "live"
         self.cfg.save()
         self._apply_mode()
         self.event("mode", f"Mode set to {mode}")
-        if mode == "live":
-            self.notify("Real money is ON", f"Limits: ${self.cfg.live_max_bet_dollars:.2f}/bet, "
-                                            f"${self.cfg.live_total_budget_dollars:.2f} total")
 
     def _restore_day_state(self) -> None:
         now = time.time()
@@ -642,8 +629,6 @@ class Engine:
         w["decision"] = f"Bet {'UP' if side == 'yes' else 'DOWN'} at {price*100:.0f}¢"
         self.event("bet", f"{'UP' if side == 'yes' else 'DOWN'} x{n} @ {price*100:.0f}¢ on {w['ticker']} "
                           f"(model {prob*100:.1f}%, edge {edge*100:+.1f} pts)")
-        if self.live and cfg.live_strategy == "taker" and self._live_ok(w):
-            asyncio.get_event_loop().create_task(self._place_live(w["ticker"], side, price, prob))
 
     # ------------------------------------------------------------ resting-order (maker) paper strategy
     def _maker(self, w, q, f, p, now, secs_in) -> None:
@@ -692,9 +677,6 @@ class Engine:
                       "checked": now, "ts": now, "best_buy": best_buy, "priced": now, "replaced": 0, "first_price": price}
         self.event("rest", f"Resting {'UP' if side_yes else 'DOWN'} bid at {price*100:.0f}¢ on {tk} "
                            f"(fair {prob*100:.0f}%, best bid {best_buy*100:.0f}¢)")
-        if self.live and cfg.live_strategy == "resting" and self._live_ok(w):
-            asyncio.get_event_loop().create_task(self._place_resting_live(w["maker"], tk, "yes" if side_yes else "no",
-                                                                          price, prob, w["close"]))
 
     def _forward(self, w, q, f, p, now, secs_in) -> None:
         """Forward test: paper-trade the learner's current best rule exactly as written (its minutes,
@@ -727,28 +709,6 @@ class Engine:
                                                               int(secs_in // 60), json.dumps(st), spec.get("version"),
                                                               self.stamps.stamp))
 
-    def _live_ok(self, w) -> bool:
-        """Real money only for coins you allowed and, unless you turned the guard off, only once the
-        learner's verdict for that coin is at least "Promising, not proven"."""
-        cfg = self.cfg
-        if w.get("coin", "BTC") not in (cfg.live_coins or ["BTC"]):
-            return False
-        if cfg.live_requires_edge:
-            v = self.coin(w["ticker"]).predictor.spec.get("verdict")
-            if v not in ("Edge looks real", "Promising, not proven"):
-                if not w.get("live_skip_logged"):
-                    w["live_skip_logged"] = True
-                    self.event("skip", f"Real money held back on {w['ticker']}: verdict is \"{v or 'not trained'}\"")
-                return False
-            why = (self._audit_blocks(w.get("coin", "BTC")) or self._gate_blocks(w.get("coin", "BTC"))
-                   or self._loss_streak_blocks())
-            if why:
-                if not w.get("live_skip_logged"):
-                    w["live_skip_logged"] = True
-                    self.event("skip", f"Real money held back on {w['ticker']} by the auditor: {why}")
-                return False
-        return True
-
     def _news_aside(self, w) -> str | None:
         """News bot's veto: the scheduled release this window is near, if standing aside is switched on."""
         if not getattr(self.cfg, "news_stand_aside", False):
@@ -758,7 +718,7 @@ class Engine:
 
     def _risk_blocks(self, w, side: str) -> str | None:
         """Risk manager: the five coins move together, so same-direction bets in one 15-minute window are
-        close to one big bet. At most max_same_direction_per_window of them (Bunji's bets and real money)."""
+        close to one big bet. At most max_same_direction_per_window of them."""
         cap = getattr(self.cfg, "max_same_direction_per_window", 0) or 0
         if cap <= 0:
             return None
@@ -767,46 +727,6 @@ class Engine:
         if same >= cap:
             return f"already {same} {'Up' if side == 'yes' else 'Down'} bets this window (limit {cap})"
         return None
-
-    def _loss_streak_blocks(self) -> str | None:
-        """Real money pauses for the rest of the day after live_loss_streak_halt losses in a row."""
-        n = getattr(self.cfg, "live_loss_streak_halt", 0) or 0
-        if n <= 0:
-            return None
-        start = datetime.now(ET).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-        try:
-            last = [r[0] for r in self.con.execute("SELECT pnl FROM live_orders WHERE pnl IS NOT NULL AND ts >= ? "
-                                                   "ORDER BY ts DESC LIMIT ?", (start, n))]
-        except Exception:
-            return None
-        return f"{n} real-money losses in a row today" if len(last) == n and all(p < 0 for p in last) else None
-
-    def _gate_blocks(self, coin: str) -> str | None:
-        """The written-down decision rule: real money only for a coin whose forward-test gate reads Pass."""
-        from pathlib import Path
-        if not getattr(self.cfg, "live_requires_gate", True) or self.cfg.db_path == ":memory:":
-            return None
-        p = Path(self.cfg.db_path).with_name("gate.json")
-        try:
-            g = json.loads(p.read_text())["coins"].get(coin) or {}
-        except (OSError, ValueError, KeyError):
-            return "the decision gate has not been checked yet"
-        return None if g.get("verdict") == "pass" else f"decision gate reads {g.get('verdict', 'unknown')}: {g.get('why', '')}"
-
-    def _audit_blocks(self, coin: str) -> str | None:
-        """The auditor can hold real money back for a coin (never the other way round)."""
-        from pathlib import Path
-        if self.cfg.db_path == ":memory:":
-            return None
-        p = Path(self.cfg.db_path).with_name(f"audit_{coin}.json")
-        try:
-            st = p.stat().st_mtime
-            if self._audits.get(coin, (None,))[0] != st:
-                self._audits[coin] = (st, json.loads(p.read_text()))
-            a = self._audits[coin][1]
-        except (OSError, ValueError, AttributeError):
-            return None
-        return a.get("line") if a.get("status") in ("not_shown", "check_data") else None
 
     def _trained(self, w) -> bool:
         """A coin trades (on paper) only once the learner has fitted and checked a model for it."""
@@ -834,8 +754,6 @@ class Engine:
             self.con.execute("UPDATE maker_orders SET status='pulled', priced_ts=? WHERE id=?", (now, o["id"]))
             self.event("pull", f"Pulled resting {'UP' if yes else 'DOWN'} bid on {w['ticker']}: fair value fell to "
                                f"{prob*100:.0f}% (bid was {o['price']*100:.0f}¢)")
-            if self.live and o.get("live_id"):
-                asyncio.get_event_loop().create_task(self._cancel_live(o))
             return
         if abs(target - o["price"]) < 0.005:
             o["priced"] = now
@@ -846,54 +764,12 @@ class Engine:
         self.con.execute("UPDATE maker_orders SET price=?, contracts=?, prob=?, edge=?, replaced=?, priced_ts=? WHERE id=?",
                          (o["price"], n, prob, prob - o["price"], o["replaced"], now, o["id"]))
         log.info("reprice %s %s %.2f -> %.2f (fair %.3f)", w["ticker"], o["side"], old, o["price"], prob)
-        if self.live and o.get("live_id"):
-            asyncio.get_event_loop().create_task(self._amend_live(o, w["ticker"], o["price"]))
 
     def pull_resting(self, w, o, now, why) -> None:
-        """Take a resting bid down (paper, and the real order if there is one)."""
+        """Take a resting paper bid down."""
         o["status"] = "pulled"
         self.con.execute("UPDATE maker_orders SET status='pulled', priced_ts=? WHERE id=?", (now, o["id"]))
         self.event("pull", f"Pulled resting {'UP' if o['side'] == 'yes' else 'DOWN'} bid on {w['ticker']}: {why}")
-        if self.live and o.get("live_id"):
-            asyncio.get_event_loop().create_task(self._cancel_live(o))
-
-    async def _cancel_live(self, o):
-        try:
-            if not await self.live.cancel(o["live_id"], o.get("live_ticker")):
-                self.event("error", f"could not cancel real order {o['live_id']} on {o.get('live_ticker')}")
-        except Exception as e:
-            self.event("error", f"live cancel failed: {e}")
-
-    async def _amend_live(self, o, tk, price):
-        try:
-            await self.live.amend(o["live_id"], tk, o["side"], price)
-        except Exception as e:
-            self.event("error", f"live amend failed: {e}")
-
-    async def _place_resting_live(self, o, tk, side, price, prob, close_ts):
-        try:
-            oid = await self.live.place_resting(tk, side, price, prob, close_ts)
-            if oid:
-                o["live_id"], o["live_ticker"] = oid, tk
-                if o.get("price") != price and o.get("status") == "resting":      # paper bid moved while we waited
-                    await self.live.amend(oid, tk, side, o["price"])
-        except Exception as e:
-            self.event("error", f"live resting order failed: {e}")
-
-    async def live_poll_loop(self) -> None:
-        while True:
-            await asyncio.sleep(5)
-            if self.live:
-                try:
-                    await self.live.poll()
-                except Exception as e:
-                    log.warning("live poll failed: %s", e)
-
-    async def _place_live(self, tk, side, price, prob):
-        try:
-            await self.live.place(tk, side, price, prob)
-        except Exception as e:
-            self.event("error", f"live order failed: {e}")
 
     # ------------------------------------------------------------ settlement + post-mortems
     async def settle_loop(self, k: Kalshi) -> None:
@@ -919,8 +795,6 @@ class Engine:
             if c:
                 self.con.execute("UPDATE calls SET result=?, correct=?, market_correct=? WHERE ticker=?",
                                  (res, int(c["call"] == res), int((c["p_market"] >= 0.5) == (res == "yes")), row["ticker"]))
-            if self.live:
-                self.live.settle(row["ticker"], res)
             for mo in self.con.execute("SELECT * FROM maker_orders WHERE ticker=? AND status='filled' AND result IS NULL",
                                        (row["ticker"],)).fetchall():
                 won = (mo["side"] == "yes") == (res == "yes")
@@ -1025,6 +899,7 @@ class Engine:
             return
         base = self.cfg.kalshi_base.rstrip("/")
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as s:
+            await self._check_key_scope(s, base)
             while True:
                 acct = {}
                 for key, path, params in (("balance", "/portfolio/balance", {}),
@@ -1039,6 +914,28 @@ class Engine:
                 acct["ts"] = time.time()
                 self.account = acct
                 await asyncio.sleep(60)
+
+    async def _check_key_scope(self, s, base: str) -> None:
+        """Bunji needs a read-only Kalshi key. Nothing here can place an order, but a key that can trade
+        should not sit on this computer. Reads the key's scopes once at start (GET /api_keys) and warns."""
+        url = base + "/api_keys"
+        try:
+            async with s.get(url, headers=self.signer.headers("GET", url)) as r:
+                body = await r.json(content_type=None) if r.status == 200 else {}
+            mine = next((k for k in body.get("api_keys", []) if k.get("api_key_id") == self.signer.key_id), None)
+            scopes = sorted(mine.get("scopes") or []) if mine else None
+        except Exception as e:
+            log.warning("key scope check failed: %s", e)
+            scopes = None
+        self.status["key_scopes"] = scopes
+        if scopes is None:
+            self.event("alert", "Could not read the Kalshi key's scopes; check on kalshi.com that it is read-only")
+        elif any(x != "read" for x in scopes):
+            self.event("alert", f"The Kalshi key can trade (scopes: {', '.join(scopes)}). Bunji has no order code, "
+                                "but replace it with a read-only key on kalshi.com")
+            self.notify("Replace the Kalshi key", "It can place real orders; Bunji needs a read-only key")
+        else:
+            self.event("key", "Kalshi key is read-only")
 
     async def incentives_loop(self) -> None:
         """Every 6 hours, check whether Kalshi pays liquidity or volume rewards on these markets: rewards
@@ -1342,7 +1239,6 @@ class Engine:
         tasks.append(asyncio.create_task(self.orderbook_loop()))
         tasks.append(asyncio.create_task(self.account_loop()))
         tasks.append(asyncio.create_task(self.learn_loop()))
-        tasks.append(asyncio.create_task(self.live_poll_loop()))
         for job in (kraken_futures(self.futures), coinbase_market(self.futures), self.news.calendar_loop(),
                     self.news.headlines_loop(), self.news.status_loop(), self.housekeeping_loop(), self.team_jobs_loop(),
                     self.desk.board_loop(), self.uptime.loop()):

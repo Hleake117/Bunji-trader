@@ -19,7 +19,7 @@ against the 60-second average before the open. Pick a coin in the sidebar; "All"
   resting bid (and how often it moved), order book, recent windows and activity.
 - **Performance**: profit, return on money invested, win rate, profit factor, worst drop, by day,
   minute, price, coin, side and hour, every bet with an explanation, and **Export CSV** (saved to
-  Bunji › Exports). Four records: paper bets, **forward test**, resting orders, real money.
+  Bunji › Exports). Three records: paper bets, **forward test**, resting orders.
 - **Calls**: the Up/Down call at minute 5 of every window, right or wrong, vs Kalshi's favorite.
 - **Team**: Bunji (the leader) and the bots that report to it, with what each is doing now. The
   data watchdog's per-coin health check; futures and spot prices being recorded for the lead test;
@@ -30,8 +30,8 @@ against the 60-second average before the open. Pick a coin in the sidebar; "All"
   a walk-forward check (does the rule hold in each period?); resting-order tests on real trades;
   the all-coins model; Kalshi liquidity rewards (checked every 6 hours).
 - **Data**: download progress and how much history each coin has.
-- **Settings**: paused / paper / real money, trading rules, coins, real-money limits and coins,
-  **Stop all trading**, restart, your Kalshi account.
+- **Settings**: paused / paper, trading rules, coins,
+  **Stop all paper trading**, restart, your Kalshi account (read only).
 
 ## How it learns
 History (minute prices + the index, per second) → a volatility forecast and a probability model per
@@ -41,14 +41,14 @@ download adds a lot of new history; runs in its own process so live trading neve
 watch until their model is trained.
 
 The **forward test** paper-trades the learner's current best rule exactly as written on new windows.
-That is the go/no-go check before real money.
+That is the honest check of whether a rule holds up.
 
-## Real money
-Off by default. Settings → Mode → Real money, type LIVE. Only coins listed under "Coins allowed to use
-real money" (BTC by default). Hard limits per bet, per day and in total are checked before every order.
-Resting bids move with fair value and are pulled when the edge is gone; Stop all trading pauses
-everything and cancels only Bunji's own orders. macOS notifications announce real orders, fills, wins,
-losses and mode changes.
+## Paper only
+Bunji trades on paper only. Real-money execution (`live.py`, the LIVE mode and its limits) was removed on
+Dec 8, 2026, under the Bunji Trader rules: no code here can send an order to Kalshi, and
+`tests/test_paper_only.py` fails if any is added back. The Kalshi key should be read-only; Bunji checks the
+key's scopes at start and warns on the Team page and with a notification if it can trade.
+Stop all paper trading (Settings) pauses every book and cancels Bunji's resting paper orders.
 
 ## The bot team (started Dec 4)
 Bunji is the only bot that bets. The plan is the "Bunji bot team plan" doc.
@@ -59,7 +59,7 @@ Bunji is the only bot that bets. The plan is the "Bunji bot team plan" doc.
 - **News and events** (recording): built-in BLS and Fed dates (bls.gov blocks automated calendar
   downloads), four crypto news feeds, Coinbase/Kraken/Kalshi incident pages. Nothing changes a bet yet.
 - **Auditor** (on): after every training, a shuffle test of each coin's best rule, plus forward-test,
-  fill and fee checks. It can hold real money back for a coin; it never adds a bet. `auditor.py`
+  fill and fee checks. Its verdict is evidence for review; it never adds a bet. `auditor.py`
 - **Loss investigator** (on): every 30 minutes sorts each settled loss by cause and compares losses
   with what Bunji's and Kalshi's odds predicted. `losses.py`
 - **News bot history test**: once a day, `event_test.py` checks event windows on all history.
@@ -128,7 +128,7 @@ Keep paper trading until the forward test says otherwise.
 ## Files
 - `btc15bot/engine.py` engine · `server.py` app API · `coins.py` coin list
 - `learner.py` per-coin learning · `pooled.py` all-coins model · `maker.py` resting-order research
-- `features.py` / `predictor.py` model · `history.py`, `trades_dl.py` downloads · `live.py` real orders
+- `features.py` / `predictor.py` model · `history.py`, `trades_dl.py` downloads
 - `team.py` team roster and store · `watchdog.py` data watchdog · `futures.py` futures recorder · `newsfeed.py` events and headlines
 - `desk.py` answers and paper books · `volfix.py` volatility fix · `lagstudy.py` quote-lag study
 - `archive.py` data keeper · `replay.py` weekly replay and late-book refit

@@ -185,7 +185,7 @@ def snapshot(eng) -> dict:
     ndx = _read("data/ndx_report.json")
     return {"ts": now, "bots": bots, "watchdog": wd, "data": data, "replay": rp, "price": price, "news": news, "audits": audits, "losses": losses,
             "board": board, "team_learn": tl, "uptime": eng.uptime.summary(now), "gate": gate,
-            "risk": {"cap": cap, "held_today": held_today, "corr": cc, "streak_halt": getattr(eng.cfg, "live_loss_streak_halt", 0),
+            "risk": {"cap": cap, "held_today": held_today, "corr": cc, 
                      "stamp": eng.stamps.stamp},
             "event_test": ev_short, "volfix": vf, "lag": lag, "fills": fills, "ndx": ndx,
             "store": {"mb": eng.team_store.size_mb(), "fut_rows": eng.futures.rows_written,

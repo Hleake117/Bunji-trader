@@ -34,12 +34,6 @@ class Bot:
             self.stream = KalshiStream(Signer())
         except Exception as e:  # no key or bad key: fall back to exchange prices only
             log.warning("Kalshi live feed off (%s); using Kraken/Coinbase prices", e)
-        self.live = None
-        if cfg.live_trading:
-            from .live import LiveTrader
-            self.live = LiveTrader(cfg, self.con)
-            log.warning("LIVE TRADING ON: max $%.2f/bet, $%.2f daily loss, $%.2f total budget",
-                        cfg.live_max_bet_dollars, cfg.live_daily_loss_dollars, cfg.live_total_budget_dollars)
         self.con.execute("CREATE TABLE IF NOT EXISTS brti_live (ts REAL PRIMARY KEY, value REAL, avg60 REAL)")
 
     def _restore_day_state(self) -> None:
@@ -117,11 +111,6 @@ class Bot:
                 log.info("PAPER BET %s %s x%d @ %.2f  model %.1f%%  edge %+.1f pts",
                          q["ticker"], "UP" if bet.side == "yes" else "DOWN", bet.contracts,
                          bet.price, 100 * bet.p_model, 100 * bet.edge)
-                if self.live:
-                    try:
-                        await self.live.place(q["ticker"], bet.side, bet.price, bet.p_model)
-                    except Exception as e:
-                        log.warning("live order failed: %s", e)
         self.con.commit()
 
     # ---- settlement ----
@@ -144,8 +133,6 @@ class Bot:
                 continue
             self.con.execute("INSERT OR REPLACE INTO results VALUES (?,?,?,?)",
                              (row["ticker"], m["close_ts"], m["result"], m["strike"]))
-            if self.live:
-                self.live.settle(row["ticker"], m["result"])
             for t in self.con.execute("SELECT * FROM paper_trades WHERE ticker=? AND result IS NULL",
                                       (row["ticker"],)).fetchall():
                 pnl = settle_pnl(t["side"], t["price"], t["contracts"], t["fee"], m["result"])
@@ -164,7 +151,7 @@ class Bot:
             tasks.append(asyncio.create_task(self.stream.run()))
         async with Kalshi(self.cfg.kalshi_base, self.cfg.series_ticker) as k:
             tasks += [asyncio.create_task(self.kalshi_loop(k)), asyncio.create_task(self.settle_loop(k))]
-            log.info("running in %s mode; data -> %s", "LIVE+PAPER" if self.live else "PAPER", self.cfg.db_path)
+            log.info("running in %s mode; data -> %s", "PAPER", self.cfg.db_path)
             await asyncio.gather(*tasks)
 
 

@@ -86,7 +86,7 @@
 <section class="page" id="page-performance">
   <header class="top"><div><h1>Performance</h1><div class="sub" id="perfSub">Every bet the bot made, settled against Kalshi's results, after fees.</div></div>
     <div style="display:flex;gap:10px;align-items:center"><button class="btn" id="exportCsv">Export CSV</button>
-    <div class="seg" id="perfMode"><button data-v="paper" class="on">Paper bets</button><button data-v="forward">Forward test</button><button data-v="maker">Resting orders</button><button data-v="live">Real money</button></div></div></header>
+    <div class="seg" id="perfMode"><button data-v="paper" class="on">Paper bets</button><button data-v="forward">Forward test</button><button data-v="maker">Resting orders</button></div></div></header>
   <div class="hero-stats" id="perfStats"></div>
   <div class="two">
     <div class="panel"><h2>Profit over time</h2><div class="chart-box" style="height:260px"><canvas id="curveChart" role="img" aria-label="Cumulative profit"></canvas></div></div>
@@ -199,13 +199,13 @@
 
 <!-- SETTINGS -->
 <section class="page" id="page-settings">
-  <header class="top"><div><h1>Settings</h1><div class="sub">Changes apply to the next decision. Real money only runs when you switch it on here.</div></div></header>
+  <header class="top"><div><h1>Settings</h1><div class="sub">Changes apply to the next decision. Bunji trades on paper only: it has no code that can place a real order.</div></div></header>
   <div class="panel"><h2>Mode</h2>
-    <div class="seg" id="modeSeg"><button data-v="paused">Paused</button><button data-v="paper">Paper</button><button data-v="live">Real money</button></div>
+    <div class="seg" id="modeSeg"><button data-v="paused">Paused</button><button data-v="paper">Paper</button></div>
     <div class="sub" id="modeHelp"></div>
     <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap"><button class="btn" id="restartBtn">Restart engine</button><span class="faint" style="align-self:center">Reloads the bot after an update. Takes about 15 seconds.</span>
-      <span style="flex:1"></span><button class="btn danger" id="stopAll">Stop all trading</button></div>
-    <div class="faint" style="font-size:12.5px;margin-top:8px">Stop all trading pauses Bunji and cancels every real order it has resting. Your own manual Kalshi orders are never touched.</div>
+      <span style="flex:1"></span><button class="btn danger" id="stopAll">Stop all paper trading</button></div>
+    <div class="faint" style="font-size:12.5px;margin-top:8px">Stop pauses all paper trading and cancels Bunji's resting paper orders. Bunji cannot see or touch orders on your Kalshi account.</div>
   </div>
   <div class="two" style="margin-top:16px">
     <div class="panel"><h2>Trading rules</h2><div class="form" id="rulesForm"></div>
@@ -215,13 +215,6 @@
 </section>
 </main>
 
-<dialog id="liveDialog">
-  <h2>Switch to real money?</h2>
-  <p class="muted">The bot will place real orders on your Kalshi account within these limits. Backtests have not yet shown a reliable edge, so losses are likely.</p>
-  <dl class="facts" id="liveLimits"></dl>
-  <div class="field" style="margin-top:14px"><label for="liveConfirm">Type LIVE to confirm</label><input id="liveConfirm" autocomplete="off"></div>
-  <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px"><button class="btn" id="liveCancel">Cancel</button><button class="btn danger" id="liveGo">Start real-money trading</button></div>
-</dialog>
 <div class="toast" id="toast"></div>
 <script>
 /* Independent update watcher: reloads the window when Bunji is updated, even if app.js fails. */

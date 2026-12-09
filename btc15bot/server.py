@@ -18,12 +18,11 @@ WEB = ROOT / "web"
 ET = ZoneInfo("America/New_York")
 EDITABLE = {"stake_dollars": float, "min_edge": float, "entry_min_secs_in": int, "entry_max_secs_in": int,
             "min_price": float, "max_price": float, "trade_hours_et": list, "daily_loss_limit_dollars": float,
-            "auto_tune": bool, "call_minute": int, "live_max_bet_dollars": float,
-            "live_daily_loss_dollars": float, "live_total_budget_dollars": float, "live_strategy": str,
+            "auto_tune": bool, "call_minute": int,
             "maker_enabled": bool, "maker_edge": float, "maker_min_minute": int, "maker_max_minute": int,
-            "maker_reprice": bool, "maker_keep_edge": float, "live_requires_edge": bool, "news_stand_aside": bool, "live_requires_gate": bool,
-            "max_same_direction_per_window": int, "live_loss_streak_halt": int}
-COIN_LISTS = ("coins", "live_coins")
+            "maker_reprice": bool, "maker_keep_edge": float, "news_stand_aside": bool,
+            "max_same_direction_per_window": int}
+COIN_LISTS = ("coins",)
 
 
 def coin_filter(req) -> str | None:
@@ -93,6 +92,7 @@ def load_trades(con, mode, coin=None):
 
 
 def _load_trades(con, mode):
+    trades = []                                  # unknown record (e.g. the removed real-money one): empty
     if mode == "forward":
         trades = rows(con, "SELECT id, ts, ticker, side, price, contracts, fee, pnl, result, p_model, edge, minute, "
                            "rule, version FROM forward_trades ORDER BY ts DESC")
@@ -106,21 +106,6 @@ def _load_trades(con, mode):
                            "prob p_model, edge, minute, diagnosis, tags, replaced, first_price FROM maker_orders WHERE status='filled' ORDER BY ts DESC")
         for t in trades:
             t["p_model"] = t["p_model"] if t["side"] == "yes" else 1 - t["p_model"]
-    elif mode == "live":
-        try:
-            lv = rows(con, "SELECT rowid id, ts, ticker, side, avg_price price, filled contracts, fee, pnl, result, "
-                           "status, error, kind FROM live_orders ORDER BY ts DESC")
-        except Exception:
-            lv = []
-        out = []
-        for t in lv:
-            if not t["contracts"]:
-                continue
-            p = con.execute("SELECT p_model, edge, minute, diagnosis, tags FROM paper_trades WHERE ticker=? ORDER BY ts LIMIT 1",
-                            (t["ticker"],)).fetchone()
-            t.update(dict(p) if p else {})
-            out.append(t)
-        trades = out
     if mode == "paper":
         trades = rows(con, "SELECT id, ts, ticker, side, price, contracts, fee, pnl, result, p_model, edge, secs_in, "
                            "minute, diagnosis, tags, mode FROM paper_trades WHERE COALESCE(mode,'') != 'void' ORDER BY ts DESC")
@@ -407,15 +392,9 @@ def make_app(eng) -> web.Application:
         body = await req.json()
         if "mode" in body:
             m = body["mode"]
-            if m not in ("paused", "paper", "live"):
-                return web.json_response({"error": "unknown mode"}, status=400)
-            if m == "live" and body.get("confirm") != "LIVE":
-                return web.json_response({"error": "Type LIVE to confirm real-money trading"}, status=400)
-            if m == "live" and not eng.signer:
-                return web.json_response({"error": "No Kalshi API key found"}, status=400)
+            if m not in ("paused", "paper"):
+                return web.json_response({"error": "Bunji trades on paper only (modes: paused, paper)"}, status=400)
             eng.set_mode(m)
-        if body.get("live_strategy") not in (None, "resting", "taker"):
-            return web.json_response({"error": "unknown strategy"}, status=400)
         for k in COIN_LISTS:
             if k in body:
                 v = [c for c in ORDER if c in {str(x).upper() for x in body[k]}]

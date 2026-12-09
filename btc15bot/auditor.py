@@ -10,7 +10,7 @@ Checks, per coin, after every training run:
   4. Fills and fees. Paper bets must have paid the ask Kalshi showed that second, and the correct fee.
   5. Too good to be true. A model far better than Kalshi's price late in a window usually means data leaked
      from the future.
-The auditor can only hold real money back (its verdict is checked by the real-money gate); it never adds a bet.
+The auditor's verdict is evidence for review; it never adds a bet.
     python -m btc15bot.auditor --coin BTC        (standalone; the learner also runs it after each training)
 """
 from __future__ import annotations

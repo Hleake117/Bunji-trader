@@ -47,8 +47,10 @@ def backup(now: float | None = None) -> dict:
     if team.exists():
         out = slot / "team.sqlite"
         tmp = out.with_suffix(".tmp")
-        d = sqlite3.connect(str(tmp))
-        d.execute("ATTACH DATABASE ? AS src", (f"file:{team}?mode=ro",))
+        # A "file:...?mode=ro" name in ATTACH is only read as a URI when the main connection was opened
+        # in URI mode. macOS's Python builds SQLite with URIs on by default; Linux builds don't.
+        d = sqlite3.connect(tmp.resolve().as_uri(), uri=True)
+        d.execute("ATTACH DATABASE ? AS src", (team.resolve().as_uri() + "?mode=ro",))
         tables = [r[0] for r in d.execute("SELECT name FROM src.sqlite_master WHERE type = 'table'")
                   if r[0] != "fut_ticks" and not r[0].startswith("sqlite_")]
         for t in tables:

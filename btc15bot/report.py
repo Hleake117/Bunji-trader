@@ -53,13 +53,6 @@ def main() -> None:
             tot[k] += s[k]
     wr = f"{100 * tot['wins'] / tot['settled']:.1f}" if tot["settled"] else "-"
     print(f"{'TOTAL':<11} {tot['bets']:>5} {tot['wins']:>5} {wr:>6} {tot['staked']:>9.2f} {tot['pnl']:>+9.2f}")
-    try:
-        lv = con.execute("SELECT COUNT(*), COALESCE(SUM(filled>0),0), COALESCE(SUM(pnl),0), "
-                         "COALESCE(SUM(pnl>0),0), COALESCE(SUM(result IS NOT NULL AND filled>0),0) FROM live_orders").fetchone()
-        print(f"\nREAL MONEY: {lv[0]} orders sent, {lv[1]} filled, {lv[4]} settled, "
-              f"{lv[3]} won, P&L {lv[2]:+.2f}" + ("" if cfg.live_trading else "   (live trading is OFF)"))
-    except Exception:
-        print("\nREAL MONEY: live trading is OFF (no real orders yet)")
     out = Path(cfg.db_path).parent / "paper_trades.csv"
     with out.open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=["time_et"] + list(rows[0].keys()))

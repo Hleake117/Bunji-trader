@@ -22,7 +22,7 @@ ET = ZoneInfo("America/New_York")
 MAIN, TEAM, TAPE = Path("data/btc15.sqlite"), Path("data/team.sqlite"), Path("data/tsec.sqlite")
 # (key, name, what it is); the order is fixed so a book keeps its color on every day
 BOOKS = [
-    ("forward", "Forward test", "The learner's best rule exactly as written; what the real-money decision is judged on"),
+    ("forward", "Forward test", "The learner's best rule exactly as written; what the Dec 14-18 decision gate is judged on"),
     ("paper", "Bunji's paper bets", "Bunji's own bets (once a minute since Dec 8, 12:30 PM)"),
     ("bunji", "Book: Bunji", "Bunji's probability, general rule"),
     ("late", "Book: Late", "Bunji shrunk toward Kalshi, minutes 10-14"),

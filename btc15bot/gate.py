@@ -5,7 +5,7 @@ Judged: forward-test bets placed from Dec 5, 2026, 12:00 AM ET onward (one set o
                 t >= 3, AND the auditor has not rejected the coin. Bets in the same 15 minutes count as one.
   Fail          high end of the 95% range for edge below 1 cent per contract.
   Inconclusive  anything else: keep paper trading.
-Real money for a coin also needs that coin's gate to read Pass (Settings: live_requires_gate).
+Bunji trades on paper only; a Pass is evidence for the owner to review, never a switch to real money.
     python -m btc15bot.gate        writes data/gate.json (Bunji runs it every 30 minutes)
 """
 from __future__ import annotations

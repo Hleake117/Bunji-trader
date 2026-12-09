@@ -113,16 +113,3 @@ def test_reprice_sim_pulls_when_fair_value_collapses():
     assert posted == 1 and fills == []
 
 
-def test_real_money_waits_for_an_edge():
-    from btc15bot.config import Config
-    from btc15bot.engine import Engine
-    cfg = Config()
-    cfg.db_path = ":memory:"
-    cfg.coins = ["BTC", "ETH"]
-    e = Engine(cfg)
-    w = {"ticker": "KXBTC15M-T", "coin": "BTC"}
-    e.coins["BTC"].predictor.spec = {"verdict": "No reliable edge yet"}
-    assert not e._live_ok(w)
-    e.coins["BTC"].predictor.spec = {"verdict": "Promising, not proven"}
-    assert e._live_ok(w)
-    assert not e._live_ok({"ticker": "KXETH15M-T", "coin": "ETH"})       # not in live_coins

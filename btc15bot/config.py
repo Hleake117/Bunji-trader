@@ -35,7 +35,7 @@ class Config:
     max_same_direction_per_window: int = 2   # risk manager: at most this many Up (or Down) bets across coins per window
 
     # --- app ---
-    mode: str = "paper"                      # "paused", "paper" or "live" (live = real money)
+    mode: str = "paper"                      # "paused" or "paper" (paper only: no real-money execution exists)
     auto_tune: bool = True                   # use the trading rules the learner found best
     call_minute: int = 5                     # the minute each window's Up/Down call is recorded
     server_port: int = 8765
@@ -54,17 +54,6 @@ class Config:
     maker_keep_edge: float = 0.015           # lower or pull a bid once its edge drops under this
     maker_reprice_secs: float = 3.0          # how often a resting bid may be moved
 
-    # --- real money (OFF by default; you turn it on yourself in config.json) ---
-    live_trading: bool = False
-    live_strategy: str = "taker"             # which strategy uses real money: "taker" (paper-bet rules) or "resting"
-    live_max_bet_dollars: float = 1.0
-    live_daily_loss_dollars: float = 3.0
-    live_total_budget_dollars: float = 5.0
-    live_coins: list = field(default_factory=lambda: ["BTC"])   # coins allowed to use real money
-    live_requires_edge: bool = True          # real orders only for coins whose verdict is at least "Promising"
-    live_requires_gate: bool = True          # ...and only once that coin passes the written-down decision rule (gate.py)
-    live_loss_streak_halt: int = 5           # real money pauses for the day after this many losses in a row
-
     @classmethod
     def load(cls, path: str | Path = "config.json") -> "Config":
         p = Path(path)
@@ -75,9 +64,8 @@ class Config:
         data = json.loads(p.read_text())
         known = {k: v for k, v in data.items() if k in cls.__dataclass_fields__}
         cfg = cls(**known)
-        if "mode" not in data:                    # older config files
-            cfg.mode = "live" if data.get("live_trading") else "paper"
-        cfg.live_trading = cfg.mode == "live"
+        if cfg.mode not in ("paused", "paper"):   # older files: "live" and live_trading no longer exist
+            cfg.mode = "paper"
         return cfg
 
     def save(self, path: str | Path = "config.json") -> None:
