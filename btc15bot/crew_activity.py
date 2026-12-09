@@ -32,6 +32,7 @@ JOB_OWNER: dict[str, tuple[str, str, str]] = {
     "losses": ("chopper", "Investigating every loss", "Read"),
     "gate": ("aragorn", "Checking the forward-test gate", "Read"),
     "replay": ("aragorn", "Replaying the books on unseen history", "Bash"),
+    "oostest": ("aragorn", "Out-of-sample backtest: train 2011-2020, test 2021-2026", "Bash"),
     "event_test": ("robin", "Testing the news calendar on history", "Read"),
     "lagstudy": ("legolas", "Measuring price-feed lag", "Read"),
     "auditor": ("usopp", "Auditing {coin}", "Read"),

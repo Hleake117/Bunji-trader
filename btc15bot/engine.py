@@ -1042,7 +1042,7 @@ class Engine:
         then read the report it wrote."""
         import sys
         args = ["--coin", coin] if module not in ("pooled", "losses", "event_test", "team_learn", "gate", "lagstudy", "archive",
-                                                  "replay", "fillcheck", "ndx", "slowscan", "marketdata", "longhist") and coin != "ALL" else []
+                                                  "replay", "fillcheck", "ndx", "slowscan", "marketdata", "longhist", "oostest") and coin != "ALL" else []
         crew_task = self.crew.job_started(module, coin)
         try:
             proc = await asyncio.create_subprocess_exec(sys.executable, "-m", f"btc15bot.{module}", *args,
@@ -1062,7 +1062,7 @@ class Engine:
                  "lagstudy": "data/lag_study.json", "archive": "data/data_report.json", "replay": "data/replay_report.json",
                  "fillcheck": "data/fill_report.json", "ndx": "data/ndx_report.json",
                  "slowscan": "data/slowscan_report.json", "marketdata": "data/marketdata_report.json",
-                 "longhist": "data/longhist_report.json"}
+                 "longhist": "data/longhist_report.json", "oostest": "data/oos_report.json"}
         rep = Path(fixed[module]) if module in fixed else paths(coin)["learn" if module == "learner" else "maker"]
         return json.loads(rep.read_text()) if rep.exists() else {}
 
@@ -1070,7 +1070,8 @@ class Engine:
         """A long download (ndx.py: Kalshi's Nasdaq-100 markets; slowscan.py: slower Kalshi markets) in the background."""
         name = {"ndx": "Nasdaq-100 download", "slowscan": "Slower-market scan",
                 "marketdata": "Market data (contract rules, order-book depth, wider scan)",
-                "longhist": "Long price history (Bitstamp 1-minute, 2011 on)"}.get(mod, mod)
+                "longhist": "Long price history (Bitstamp 1-minute, 2011 on)",
+                "oostest": "Out-of-sample backtest (train 2011-2020, test 2021-2026)"}.get(mod, mod)
         try:
             self.event("learn", f"{name}: started (background)")
             r = await self._run_job(mod, "ALL")
@@ -1162,9 +1163,9 @@ class Engine:
                 mod = job[0]
                 coin = job[1].upper() if len(job) > 1 else "ALL"
                 if mod not in ("losses", "event_test", "auditor", "team_learn", "gate", "lagstudy", "archive", "replay",
-                               "fillcheck", "ndx", "slowscan", "marketdata", "longhist") or (mod == "auditor" and coin not in self.coins):
+                               "fillcheck", "ndx", "slowscan", "marketdata", "longhist", "oostest") or (mod == "auditor" and coin not in self.coins):
                     continue
-                if mod in ("ndx", "slowscan", "marketdata", "longhist"):  # long downloads run in the background
+                if mod in ("ndx", "slowscan", "marketdata", "longhist", "oostest"):  # long downloads run in the background
                     if not getattr(self, f"_{mod}_running", False):
                         setattr(self, f"_{mod}_running", True)
                         asyncio.get_event_loop().create_task(self._bg_job(mod))
