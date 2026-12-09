@@ -443,7 +443,7 @@ def test_rows(con, pairs=PAIRS) -> tuple[dict, dict]:
 
 
 # ---------------------------------------------------------------- against Kalshi's own prices
-KALSHI_EXTRACT = Path("data/kalshi_extract.sqlite")
+KALSHI_EXTRACT = Path("data/kalshi_quotes.sqlite")
 KALSHI_MINUTES = (2, 5, 8, 11, 13)          # a Kalshi candle closing at open + m minutes is quoted at decision time
 COIN_PAIR = {"BTC": "btcusd", "ETH": "ethusd", "XRP": "xrpusd", "SOL": "solusd", "DOGE": "dogeusd"}
 BET_MARGIN = 0.03                           # dollars of expected value per contract, after fee and slippage
@@ -460,8 +460,9 @@ def extract_kalshi(out: Path = KALSHI_EXTRACT, root: Path = Path("data")) -> dic
     """Copy just what the check needs from the engine's Kalshi histories (data/history*.sqlite): every
     15-minute market and its quotes at the decision minutes. Stdlib only, read-only on the sources."""
     out.parent.mkdir(parents=True, exist_ok=True)
-    if out.exists():
-        out.unlink()
+    for f in (out, Path(f"{out}-journal"), Path(f"{out}-wal"), Path(f"{out}-shm")):
+        if f.exists():
+            f.unlink()
     oc = sqlite3.connect(out)
     oc.executescript("CREATE TABLE markets (coin TEXT, ticker TEXT PRIMARY KEY, open_ts INTEGER, close_ts INTEGER,"
                      " strike REAL, result TEXT);"
