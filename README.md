@@ -43,6 +43,21 @@ watch until their model is trained.
 The **forward test** paper-trades the learner's current best rule exactly as written on new windows.
 That is the honest check of whether a rule holds up.
 
+## Bunji Trader foundation (Phase 1, Dec 9 2026)
+`bunji_trader/` is the organization layer from the Bunji Trader plan, built beside the engine and not yet
+wired into it (the forward test runs untouched until the Dec 14-18 gate). Standard library only, no network code.
+- `events.py`: append-only event log (SQLite triggers refuse updates and deletes)
+- `agents.py`: the twelve runtime agents, their permissions and the structured message contract
+- `risk.py`: deterministic risk engine; limits in `risk_limits.json`, changed only with the owner's typed
+  confirmation; kill switch. Paper account: $50 start, $10 refill when it runs out, $1 max loss per trade,
+  $3 daily loss
+- `ledger.py`: the paper account in integer cents, rebuilt from immutable entries by `audit()`
+- `fills.py`: conservative fills (order book after a delay, half the displayed size; resting bids only on
+  trades through the price)
+- `paper.py`: the only path to a paper fill: Gandalf's approval, then the risk check, then the fill
+- `reconcile.py`: `python -m bunji_trader.reconcile data/btc15.sqlite` replays the old paper books.
+  Dec 9: all 1,120 settled bets across every book matched to the cent.
+
 ## Paper only
 Bunji trades on paper only. Real-money execution (`live.py`, the LIVE mode and its limits) was removed on
 Dec 8, 2026, under the Bunji Trader rules: no code here can send an order to Kalshi, and
