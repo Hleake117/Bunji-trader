@@ -43,7 +43,7 @@ watch until their model is trained.
 The **forward test** paper-trades the learner's current best rule exactly as written on new windows.
 That is the honest check of whether a rule holds up.
 
-## Bunji Trader foundation (Phase 1, Dec 9 2026)
+## Bunji Trader (Phases 1-2, Dec 9 2026)
 `bunji_trader/` is the organization layer from the Bunji Trader plan, built beside the engine and not yet
 wired into it (the forward test runs untouched until the Dec 14-18 gate). Standard library only, no network code.
 - `events.py`: append-only event log (SQLite triggers refuse updates and deletes)
@@ -55,6 +55,12 @@ wired into it (the forward test runs untouched until the Dec 14-18 gate). Standa
 - `fills.py`: conservative fills (order book after a delay, half the displayed size; resting bids only on
   trades through the price)
 - `paper.py`: the only path to a paper fill: Gandalf's approval, then the risk check, then the fill
+- `strategies.py`: strategy registry (EXPERIMENTAL / VALIDATED / SHADOW / PAPER_PRODUCTION) with evidence; promotion
+  needs the evidence thresholds and the owner's typed confirmation. The engine's books are registered as SHADOW.
+- `crew.py`: the twelve agents (deterministic in Phase 2), each sending structured messages and task events
+- `pipeline.py`: the 11-stage decision pipeline and Gandalf's written policy; immutable decision records;
+  SHADOW strategies run every stage but never reach the broker; Chopper reviews each decision after settlement
+- `replay.py`: `python -m bunji_trader.replay data --hours 48` runs the crew over recorded windows (read-only)
 - `reconcile.py`: `python -m bunji_trader.reconcile data/btc15.sqlite` replays the old paper books.
   Dec 9: all 1,120 settled bets across every book matched to the cent.
 
