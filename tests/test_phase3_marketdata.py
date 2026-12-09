@@ -91,12 +91,18 @@ def test_scan_rows_and_scanner_classes(db):
         {**base, "ts": now, "ticker": "BAD", "yes_bid": 0.60, "yes_ask": 0.40},              # crossed
         {**base, "ts": now, "ticker": "CALM", "yes_bid": 0.50, "yes_ask": 0.52},
         {**base, "ts": now, "ticker": "SOON", "yes_bid": 0.50, "yes_ask": 0.52, "close_ts": now + 600},
+        {**base, "ts": now - 900, "ticker": "BURST", "yes_bid": 0.50, "yes_ask": 0.52, "volume": 1000.0, "volume_24h": 960.0},
+        {**base, "ts": now, "ticker": "BURST", "yes_bid": 0.50, "yes_ask": 0.52, "volume": 1600.0, "volume_24h": 1560.0},
+        {**base, "ts": now - 900, "ticker": "BIGSTRIKE", "yes_bid": 0.50, "yes_ask": 0.52, "volume": 90000.0, "volume_24h": 96000.0},
+        {**base, "ts": now, "ticker": "BIGSTRIKE", "yes_bid": 0.50, "yes_ask": 0.52, "volume": 91000.0, "volume_24h": 96000.0},
     ]
     got = {lead.ticker: lead for lead in classify(rows, now, ScanCriteria())}
     assert got["MOVE"].cls == "potential opportunity" and got["MOVE"].move_c == 15.0
     assert got["WIDE"].cls == "unsuitable" and got["BAD"].cls == "anomaly"
     assert got["CALM"].cls == "normal" and got["SOON"].cls == "unsuitable"
     assert any("no strategy covers" in r for r in got["MOVE"].reasons)
+    assert got["BURST"].cls == "potential opportunity" and "own 24h pace" in got["BURST"].reasons[0]   # 600 vs ~16 expected
+    assert got["BIGSTRIKE"].cls == "normal"            # trades a lot, but at its usual pace: not unusual
 
 
 def test_marketdata_job_has_no_write_calls():
